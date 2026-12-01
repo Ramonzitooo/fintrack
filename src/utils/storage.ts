@@ -7,7 +7,10 @@ import {
   DebtItem,
   ExpenseItem,
   ExtraIncomeItem,
+  LedgerEntry,
+  LedgerEntryType,
   MAX_INSTALLMENTS,
+  MAX_LEDGER_ITEMS,
   MAX_SAFE_MONEY,
   PayrollItem,
   RecurringExpenseTemplate,
@@ -61,6 +64,8 @@ export interface AppState {
   despesasFixasMolde: RecurringExpenseTemplate[];
   despesasPorMes: Record<string, ExpenseItem[]>;
   receitasPorMes: Record<string, ExtraIncomeItem[]>;
+  movimentacoes: LedgerEntry[];
+  salariosRecebidosMeses: string[];
   configPagamento: {
     tipo: 'quintoDiaUtil' | 'diaFixo' | 'dataExata';
     diaFixo: number;
@@ -108,6 +113,8 @@ export const DEFAULT_STATE: AppState = {
   despesasFixasMolde: [],
   despesasPorMes: {},
   receitasPorMes: {},
+  movimentacoes: [],
+  salariosRecebidosMeses: [],
   configPagamento: {
     tipo: 'quintoDiaUtil',
     diaFixo: 5,
@@ -333,6 +340,22 @@ const VALID_ENVELOPE_CADENCIAS: ReadonlySet<EnvelopeConfig['cadencia']> = new Se
   'quinzenal',
   'mensal',
   'fds',
+]);
+
+const VALID_LEDGER_TYPES: ReadonlySet<LedgerEntryType> = new Set([
+  'despesa_paga',
+  'estorno',
+  'pix',
+  'aporte_caixinha',
+  'resgate_caixinha',
+  'salario',
+  'receita_extra',
+]);
+
+const VALID_LEDGER_DIRECTIONS: ReadonlySet<LedgerEntry['direcao']> = new Set([
+  'entrada',
+  'saida',
+  'neutro',
 ]);
 
 function extractSourcePayload(raw: any): any {
@@ -666,6 +689,48 @@ function parseConfiguracoes(
   };
 }
 
+function parseMovimentacoes(rawMovs: unknown, fallback: LedgerEntry[]): LedgerEntry[] {
+  if (!Array.isArray(rawMovs)) return fallback;
+  const limited = rawMovs.slice(0, MAX_LEDGER_ITEMS);
+  const result: LedgerEntry[] = [];
+  for (let i = 0; i < limited.length; i++) {
+    const m = limited[i];
+    if (!m || typeof m !== 'object') continue;
+    if (!VALID_LEDGER_TYPES.has(m.tipo) || !VALID_LEDGER_DIRECTIONS.has(m.direcao)) {
+      continue;
+    }
+    const contaNome = safeStr(m.contaNome, '') || undefined;
+    const competencia =
+      typeof m.competencia === 'string' && /^\d{4}-\d{2}$/.test(m.competencia)
+        ? m.competencia
+        : getLocalMonthKey();
+    result.push({
+      id: safeStr(m.id, `mov_${i + 1}`),
+      timestamp: safeStr(m.timestamp, ''),
+      competencia,
+      tipo: m.tipo,
+      descricao: safeStr(m.descricao, 'Movimentação'),
+      valor: finiteNum(m.valor, 0, 0, MAX_SAFE_MONEY),
+      direcao: m.direcao,
+      ...(contaNome !== undefined ? { contaNome } : {}),
+    });
+  }
+  return result;
+}
+
+function parseSalariosRecebidosMeses(rawMeses: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(rawMeses)) return fallback;
+  const seen = new Set<string>();
+  for (let i = 0; i < rawMeses.length; i++) {
+    const item = rawMeses[i];
+    if (typeof item === 'string' && /^\d{4}-\d{2}$/.test(item)) {
+      seen.add(item);
+      if (seen.size >= MAX_MONTH_BUCKETS) break;
+    }
+  }
+  return Array.from(seen);
+}
+
 export function normalizeState(raw: any): AppState {
   const base = structuredClone(DEFAULT_STATE);
   base.competenciaAtual = getLocalMonthKey();
@@ -690,6 +755,11 @@ export function normalizeState(raw: any): AppState {
   base.despesasFixasMolde = parseDespesasMolde(src.despesasFixasMolde, base.despesasFixasMolde);
   base.despesasPorMes = parseDespesasPorMes(src.despesasPorMes, base.despesasPorMes);
   base.receitasPorMes = parseReceitasPorMes(src.receitasPorMes, base.receitasPorMes);
+  base.movimentacoes = parseMovimentacoes(src.movimentacoes, base.movimentacoes);
+  base.salariosRecebidosMeses = parseSalariosRecebidosMeses(
+    src.salariosRecebidosMeses,
+    base.salariosRecebidosMeses
+  );
   base.configPagamento = parseConfigPagamento(src.configPagamento, base.configPagamento);
 
   if (src.envelopes && typeof src.envelopes === 'object') {
@@ -711,6 +781,8 @@ const RECOGNIZED_IMPORT_KEYS = [
   'cartoes',
   'despesasPorMes',
   'receitasPorMes',
+  'movimentacoes',
+  'salariosRecebidosMeses',
   'salario',
   'despesasFixasMolde',
   'dividas',
@@ -1185,6 +1257,49 @@ export function createDemoSampleState(competencia?: string): AppState {
         },
       ],
     },
+    movimentacoes: [
+      {
+        id: `mov_demo_${comp.replace('-', '')}_1`,
+        timestamp: `${comp}-14T16:40:00.000Z`,
+        competencia: comp,
+        tipo: 'receita_extra',
+        descricao: 'Projeto Freela Front-end',
+        valor: 950,
+        direcao: 'entrada',
+        contaNome: 'Nubank',
+      },
+      {
+        id: `mov_demo_${comp.replace('-', '')}_2`,
+        timestamp: `${comp}-10T11:15:00.000Z`,
+        competencia: comp,
+        tipo: 'despesa_paga',
+        descricao: 'Aluguel + Condomínio',
+        valor: 1850,
+        direcao: 'saida',
+        contaNome: 'Itaú Unibanco',
+      },
+      {
+        id: `mov_demo_${comp.replace('-', '')}_3`,
+        timestamp: `${comp}-08T18:20:00.000Z`,
+        competencia: comp,
+        tipo: 'despesa_paga',
+        descricao: 'Supermercado Mensal',
+        valor: 680.5,
+        direcao: 'saida',
+        contaNome: 'Nubank',
+      },
+      {
+        id: `mov_demo_${comp.replace('-', '')}_4`,
+        timestamp: `${comp}-05T09:00:00.000Z`,
+        competencia: comp,
+        tipo: 'salario',
+        descricao: 'Salário Líquido CLT',
+        valor: liquido,
+        direcao: 'entrada',
+        contaNome: 'Itaú Unibanco',
+      },
+    ],
+    salariosRecebidosMeses: [],
     configPagamento: {
       tipo: 'quintoDiaUtil',
       diaFixo: 5,

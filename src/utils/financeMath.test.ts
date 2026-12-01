@@ -40,6 +40,10 @@ import {
   calculateCategoryBreakdown,
   generateFireWealthCurve,
   classifyExpenseDueStatus,
+  MAX_LEDGER_ITEMS,
+  appendLedgerEntry,
+  evaluatePocketPurchase,
+  type LedgerEntry,
 } from './financeMath.ts';
 import {
   MAX_BACKUP_FILE_BYTES,
@@ -1261,4 +1265,209 @@ test('38. v4.1 Analytics Engine: calculateCategoryBreakdown, generateFireWealthC
     classifyExpenseDueStatus({ paga: false, diaVencimento: 31 }, '2026-02', new Date(2026, 1, 26)),
     'vence_breve'
   );
+});
+
+test('appendLedgerEntry prepends newest entry, enforces MAX_LEDGER_ITEMS cap, and sanitizes Infinity/negative values', () => {
+  const mkEntry = (id: string, valor: number): LedgerEntry => ({
+    id,
+    timestamp: '2026-11-10T12:00:00.000Z',
+    competencia: '2026-11',
+    tipo: 'pix',
+    descricao: `Lancamento ${id}`,
+    valor,
+    direcao: 'saida',
+    contaNome: 'Nubank',
+  });
+
+  // Ordenação mais recente primeiro + arredondamento em centavos exatos
+  let list = appendLedgerEntry(undefined, mkEntry('m1', 10.105));
+  list = appendLedgerEntry(list, mkEntry('m2', 25.5));
+  assert.equal(list.length, 2);
+  assert.equal(list[0].id, 'm2');
+  assert.equal(list[1].id, 'm1');
+  assert.equal(list[1].valor, 10.11);
+
+  // Proteção contra Infinity, NaN, negativos e valores acima de MAX_SAFE_MONEY
+  list = appendLedgerEntry(list, mkEntry('m_inf', Infinity));
+  list = appendLedgerEntry(list, mkEntry('m_neg', -150));
+  list = appendLedgerEntry(list, mkEntry('m_big', MAX_SAFE_MONEY + 1000));
+  assert.equal(list[0].valor, 0);
+  assert.equal(list[1].valor, 0);
+  assert.equal(list[2].valor, 0);
+
+  // Limite estrito de MAX_LEDGER_ITEMS (500)
+  const fullList: LedgerEntry[] = Array.from({ length: MAX_LEDGER_ITEMS }, (_, idx) =>
+    mkEntry(`old_${idx}`, idx + 1)
+  );
+  const capped = appendLedgerEntry(fullList, mkEntry('newest', 99.9));
+  assert.equal(capped.length, MAX_LEDGER_ITEMS);
+  assert.equal(capped[0].id, 'newest');
+  assert.equal(capped[MAX_LEDGER_ITEMS - 1].id, `old_${MAX_LEDGER_ITEMS - 2}`);
+});
+
+test('evaluatePocketPurchase classifies tranquilo, atencao, risco, diariaSegura === 0, card grace days, and amount > MAX_SAFE_MONEY', () => {
+  // 1. Cenário tranquilo + cartão com fôlego >= 20 dias
+  const tranquilo = evaluatePocketPurchase({
+    amount: 100,
+    saldoLivre: 1500,
+    diariaSegura: 100,
+    valorHoraLiquido: 25,
+    bestCardName: 'Nubank Ultravioleta',
+    bestCardGraceDays: 32,
+  });
+  assert.equal(tranquilo.status, 'tranquilo');
+  assert.equal(tranquilo.valor, 100);
+  assert.equal(tranquilo.saldoLivreApos, 1400);
+  assert.equal(tranquilo.diasDeDiariaConsumidos, 1);
+  assert.equal(tranquilo.horasDeVida, 4);
+  assert.match(tranquilo.recomendacao, /Nubank Ultravioleta/);
+  assert.match(tranquilo.recomendacao, /32 dias/);
+
+  // 2. Cenário atencao (consome > 3 dias de diária mesmo com saldo >= 300)
+  const atencaoDiaria = evaluatePocketPurchase({
+    amount: 400,
+    saldoLivre: 1200,
+    diariaSegura: 100,
+    valorHoraLiquido: 40,
+  });
+  assert.equal(atencaoDiaria.status, 'atencao');
+  assert.equal(atencaoDiaria.saldoLivreApos, 800);
+  assert.equal(atencaoDiaria.diasDeDiariaConsumidos, 4);
+  assert.equal(atencaoDiaria.horasDeVida, 10);
+
+  // 3. Cenário atencao (saldo livre após < 300 mesmo consumindo <= 3 dias)
+  const atencaoSaldo = evaluatePocketPurchase({
+    amount: 100,
+    saldoLivre: 350,
+    diariaSegura: 100,
+    valorHoraLiquido: 25,
+  });
+  assert.equal(atencaoSaldo.status, 'atencao');
+  assert.equal(atencaoSaldo.saldoLivreApos, 250);
+
+  // 4. Cenário risco (saldoLivreApos < 0)
+  const risco = evaluatePocketPurchase({
+    amount: 500,
+    saldoLivre: 200,
+    diariaSegura: 50,
+    valorHoraLiquido: 25,
+    bestCardName: 'Inter Black',
+    bestCardGraceDays: 25,
+  });
+  assert.equal(risco.status, 'risco');
+  assert.equal(risco.saldoLivreApos, -300);
+  assert.equal(risco.diasDeDiariaConsumidos, 10);
+  assert.match(risco.recomendacao, /Inter Black/);
+
+  // 5. Cenário diariaSegura === 0 com compra > 0 -> Infinity dias consumidos -> atencao (se saldo >= 0)
+  const semDiaria = evaluatePocketPurchase({
+    amount: 50,
+    saldoLivre: 1000,
+    diariaSegura: 0,
+    valorHoraLiquido: 25,
+  });
+  assert.equal(semDiaria.diasDeDiariaConsumidos, Infinity);
+  assert.equal(semDiaria.status, 'atencao');
+
+  // 6. Cenário amount > MAX_SAFE_MONEY -> sanitizado para 0 sem NaN/Infinity
+  const overflow = evaluatePocketPurchase({
+    amount: MAX_SAFE_MONEY + 5000,
+    saldoLivre: 1000,
+    diariaSegura: 100,
+    valorHoraLiquido: 25,
+  });
+  assert.equal(overflow.valor, 0);
+  assert.equal(overflow.saldoLivreApos, 1000);
+  assert.equal(overflow.diasDeDiariaConsumidos, 0);
+  assert.equal(overflow.status, 'tranquilo');
+});
+
+test('normalizeState sanitizes movimentacoes (Bidi, invalid enums, > 500 items) and salariosRecebidosMeses (format + dedupe)', () => {
+  const overflowMovs = [
+    // Entrada válida com Bidi override e caracteres de controle
+    {
+      id: 'mov_\u202E1',
+      timestamp: '2026-11-10T10:00:00.000Z\u202E',
+      competencia: '2026-11',
+      tipo: 'pix',
+      descricao: '\u202EAlmoço Executivo\x00',
+      valor: 45.9,
+      direcao: 'saida',
+      contaNome: '\u2066Nubank\u2069',
+    },
+    // Enum de tipo inválido -> rejeitado
+    {
+      id: 'mov_bad_type',
+      timestamp: '2026-11-10T10:01:00.000Z',
+      competencia: '2026-11',
+      tipo: 'tipo_injetado',
+      descricao: 'Invalido',
+      valor: 100,
+      direcao: 'saida',
+    },
+    // Enum de direção inválido -> rejeitado
+    {
+      id: 'mov_bad_dir',
+      timestamp: '2026-11-10T10:02:00.000Z',
+      competencia: '2026-11',
+      tipo: 'salario',
+      descricao: 'Direcao Invalida',
+      valor: 5000,
+      direcao: 'lateral',
+    },
+    // Valor negativo / infinito -> sanitizado para 0
+    {
+      id: 'mov_neg',
+      timestamp: '2026-11-10T10:03:00.000Z',
+      competencia: '2026-11',
+      tipo: 'estorno',
+      descricao: 'Estorno teste',
+      valor: -50,
+      direcao: 'entrada',
+    },
+    // Mais 520 itens válidos para testar teto MAX_LEDGER_ITEMS (500)
+    ...Array.from({ length: 520 }, (_, i) => ({
+      id: `mov_bulk_${i}`,
+      timestamp: '2026-11-10T11:00:00.000Z',
+      competencia: '2026-11',
+      tipo: 'despesa_paga',
+      descricao: `Item ${i}`,
+      valor: 10,
+      direcao: 'saida',
+    })),
+  ];
+
+  const normalized = normalizeState({
+    movimentacoes: overflowMovs,
+    salariosRecebidosMeses: [
+      '2026-10',
+      '2026-11',
+      '2026-10', // duplicado
+      '2026-1', // formato inválido
+      '11/2026', // formato inválido
+      '2026-11-01', // formato inválido
+      12345, // tipo inválido
+      null,
+      '2026-12',
+    ],
+  });
+
+  // Slice de entrada limita a 500 itens, removendo os 2 de enum inválido -> 498 válidos
+  assert.ok(normalized.movimentacoes.length <= MAX_LEDGER_ITEMS);
+  assert.equal(normalized.movimentacoes.length, 498);
+  assert.equal(normalized.movimentacoes[0].id, 'mov_1');
+  assert.equal(normalized.movimentacoes[0].descricao, 'Almoço Executivo');
+  assert.equal(normalized.movimentacoes[0].contaNome, 'Nubank');
+  assert.equal(normalized.movimentacoes[0].timestamp, '2026-11-10T10:00:00.000Z');
+  assert.equal(normalized.movimentacoes[1].id, 'mov_neg');
+  assert.equal(normalized.movimentacoes[1].valor, 0);
+  assert.ok(!normalized.movimentacoes.some((m) => m.id === 'mov_bad_type' || m.id === 'mov_bad_dir'));
+
+  // salariosRecebidosMeses: apenas YYYY-MM válidos e deduplicados
+  assert.deepEqual(normalized.salariosRecebidosMeses, ['2026-10', '2026-11', '2026-12']);
+
+  // createDemoSampleState traz movimentacoes realistas e salariosRecebidosMeses inicializado
+  const demo = createDemoSampleState('2026-11');
+  assert.ok(demo.movimentacoes.length >= 3 && demo.movimentacoes.length <= 4);
+  assert.deepEqual(demo.salariosRecebidosMeses, []);
 });

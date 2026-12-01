@@ -27,13 +27,15 @@
 
 O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a **7ª aba opcional de Impostos & Reforma Tributária — RTC**), uma central de **Diagnóstico Técnico**, **Command Palette (`Ctrl + K`)** e **Modo Privacidade (`P`)**:
 
-### 1. 📊 Visão Geral (Cockpit Executivo & Orçamento 50/30/20)
+### 1. 📊 Visão Geral (Cockpit Executivo, Assistente de Bolso & Orçamento 50/30/20)
 - **KPIs em Tempo Real**: Saldo Livre Real (bancos menos contas pendentes), Patrimônio Líquido Consolidado, Cobertura de Reserva (em meses) e **Teto Antifrágil da Diária Segura** até o próximo pagamento.
+- **Assistente de Bolso**: **Bolso Rápido (1-Toque)** por linguagem natural ou chips de rotina + **FAB Mobile** (`56x56px`), avaliador determinístico **"Posso Comprar Isso Hoje?"** (impacto em Saldo Livre, Diária Segura, Horas de Vida e fôlego do melhor cartão) e resumo das **Últimas Movimentações do Extrato**.
 - **Orçamento 50/30/20 Real**: Classificação automática entre *Essenciais (50%)*, *Estilo de Vida (30%)* e *Investimentos/Futuro (20%)*.
 - **Distribuição Empilhada & Bússola FIRE**: Acompanhamento visual de liquidez livre vs. reservas custodiadas vs. contas pendentes.
 
 ### 2. 🏦 Bancos & Custódia de Liquidez
 - **Gestão Multi-Contas (CRUD Inline)**: Contas digitais, correntes, investimentos e dinheiro físico, com edição inline de instituição, modalidade, saldo e remuneração em **% do CDI** (conversão composta exata $(1+i)^{1/12}-1$ com desconto regressivo de IR).
+- **Extrato de Movimentações Recentes**: Histórico auditável local (até 500 registros) de pagamentos, estornos, salários, receitas extras, Pix e aportes/resgates em caixinhas, com filtros por direção.
 - **Transferências Internas (Pix)** e edição instantânea de saldos com suporte a desfazer (`Undo`).
 
 ### 3. 🎯 Caixinhas, Metas & Planejamento FIRE
@@ -41,7 +43,7 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 - **Aportes & Resgates Simétricos**: Transferências diretas entre conta bancária e caixinha com atualização imediata de liquidez.
 
 ### 4. 💼 Contracheque CLT & Calculadora Anti-Impulso
-- **Folha de Pagamento Editável**: Proventos, descontos, histórico mensal de holerites e distribuição direta do salário líquido para conta + caixinhas.
+- **Folha de Pagamento Editável & Trava de Salário**: Proventos, descontos, histórico mensal de holerites, distribuição direta do salário líquido para conta + caixinhas e **trava/alerta visual de salário já creditado na competência** contra duplicidade acidental.
 - **Cálculo Oficial Automático 2026 (1 Clique)**: Tabelas progressivas oficiais de **INSS e IRRF 2026 (Lei 15.270/2025)** com suporte a dependentes (`calculateOfficialPayrollTaxes`).
 - **Calculadora Anti-Impulso ("Horas de Vida")**: Converte o preço de qualquer compra em horas/dias reais de trabalho líquido antes de decidir gastar.
 
@@ -50,10 +52,10 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 - **Simulador Matemático À Vista vs. Parcelado + CDI**: Compara o desconto à vista contra manter o valor investido a % do CDI enquanto quita as parcelas.
 
 ### 6. 🧾 Despesas, Envelopes Vivos & Quitador de Dívidas
-- **Molde de Contas Recorrentes, Parcelas Multi-Mês & CRUD Inline**: Clona despesas fixas automaticamente por competência, suporta **parcelamento multi-mês (1x a 48x)** distribuído automaticamente nas competências futuras, edição inline de lançamentos e quitação/estorno contábil simétrico.
+- **Molde de Contas Recorrentes, Parcelas Multi-Mês, Busca/Filtros & CRUD Inline**: Clona despesas fixas automaticamente por competência, suporta **parcelamento multi-mês (1x a 48x)** distribuído automaticamente nas competências futuras, **busca textual, filtros de status/categoria, badges de vencimento (Vencida / Vence em breve / Paga)**, edição inline de lançamentos e quitação/estorno contábil simétrico.
 - **Receitas Avulsas**: Controle mensal de entradas extras (freelances, bônus, reembolsos) com marcação de recebimento e reconciliação no fluxo de caixa.
 - **Envelopes de Rotina**: Controle semanal/quinzenal/FDS para Supermercado, Lazer e Transporte conectado aos lançamentos reais do mês.
-- **Simulador de Quitação de Dívidas (*Avalanche* vs. *Bola de Neve*)**: Compara matematicamente *Avalanche* (maior taxa de juros) contra *Bola de Neve* (menor saldo), exibindo prazo total, ordem de quitação e economia de juros.
+- **Simulador de Quitação de Dívidas (*Avalanche* vs. *Bola de Neve*) com Edição Inline**: Compara matematicamente *Avalanche* (maior taxa de juros) contra *Bola de Neve* (menor saldo), exibindo prazo total, ordem de quitação, economia de juros e **edição inline de dívidas** com validação defensiva.
 - **Command Palette (`Ctrl + K`)**: Lançamento rápido por linguagem natural (ex.: `"almoço 45,90 pix"`).
 
 ### 7. ⚖️ Impostos & Reforma Tributária (RTC) — Aba Opcional
@@ -115,7 +117,7 @@ O **FinTrack** é uma aplicação de planejamento financeiro e gestão patrimoni
 
 ## System Verification
 
-- Run: `npm test` (37 testes unitários TS: 28 `financeMath` + 9 `cryptoVault`)
+- Run: `npm test` (74 testes unitários TS: 40 `financeMath` + 16 `cryptoVault` + 18 `taxRtcMath`)
 - Typecheck: `npm run lint` (`tsc --noEmit` em modo `strict`)
 - Build & Standalone Bundle: `npm run build`
 - Legacy & Integration Suite:
@@ -141,7 +143,7 @@ npm run dev
 # 3. Verificação de tipos TypeScript
 npm run lint
 
-# 4. Executar os 37 testes unitários TS (28 financeMath + 9 cryptoVault)
+# 4. Executar os 74 testes unitários TS (40 financeMath + 16 cryptoVault + 18 taxRtcMath)
 npm test
 
 # 5. Build de produção e geração do standalone (saída em dist/ e ./app.html)

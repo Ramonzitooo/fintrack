@@ -10,12 +10,17 @@ import {
   calculateFireProjection,
   calculateGoalMonthsCompound,
   generateFireWealthCurve,
+  LedgerEntry,
+  LedgerEntryType,
   subMoney,
   sumMoney,
 } from '../utils/financeMath';
 import {
   AlertTriangle,
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUpRight,
+  History,
   Landmark,
   Pencil,
   PiggyBank,
@@ -23,6 +28,36 @@ import {
   TrendingUp,
   Trash2,
 } from 'lucide-react';
+
+const LEDGER_TYPE_LABELS: Record<LedgerEntryType, string> = {
+  despesa_paga: 'Despesa Paga',
+  estorno: 'Estorno',
+  pix: 'Transferência Pix',
+  aporte_caixinha: 'Aporte Caixinha',
+  resgate_caixinha: 'Resgate Caixinha',
+  salario: 'Salário',
+  receita_extra: 'Receita Extra',
+};
+
+function formatLedgerTimestamp(iso: string): string {
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return iso;
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const yyyy = dt.getFullYear();
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const min = String(dt.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} às ${hh}:${min}`;
+}
+
+function isLedgerTransfer(entry: LedgerEntry): boolean {
+  return (
+    entry.direcao === 'neutro' ||
+    entry.tipo === 'pix' ||
+    entry.tipo === 'aporte_caixinha' ||
+    entry.tipo === 'resgate_caixinha'
+  );
+}
 
 interface BanksViewProps {
   state: AppState;
@@ -49,6 +84,9 @@ export const BanksTab: React.FC<BanksViewProps> = ({
   const [editBankRende, setEditBankRende] = useState(true);
   const [editBankPctCdi, setEditBankPctCdi] = useState('100');
   const [editBankError, setEditBankError] = useState<string | null>(null);
+  const [ledgerFilter, setLedgerFilter] = useState<'all' | 'entrada' | 'saida' | 'transferencia'>(
+    'all'
+  );
 
   const startEditBank = (b: BankAccount) => {
     setEditingBankId(b.id);
@@ -108,6 +146,14 @@ export const BanksTab: React.FC<BanksViewProps> = ({
     totalBancos > 0
       ? Math.max(0, Math.min(100, Math.round((totalRendendo / totalBancos) * 100)))
       : 0;
+
+  const allLedgerEntries = state.movimentacoes || [];
+  const filteredLedgerEntries = allLedgerEntries.filter((entry) => {
+    if (ledgerFilter === 'entrada') return entry.direcao === 'entrada';
+    if (ledgerFilter === 'saida') return entry.direcao === 'saida';
+    if (ledgerFilter === 'transferencia') return isLedgerTransfer(entry);
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -453,6 +499,183 @@ export const BanksTab: React.FC<BanksViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* EXTRATO DE MOVIMENTAÇÕES RECENTES */}
+      <section
+        aria-labelledby="banks-ledger-heading"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400">
+              <History className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Histórico Auditável Local</span>
+            </div>
+            <h2
+              id="banks-ledger-heading"
+              className="text-lg font-bold text-slate-900 dark:text-white mt-0.5"
+            >
+              Extrato de Movimentações Recentes
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Registro automático de pagamentos, estornos, salários, transferências Pix e aportes em caixinhas.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar movimentações do extrato">
+            {(
+              [
+                { id: 'all', label: `Todas (${allLedgerEntries.length})` },
+                {
+                  id: 'entrada',
+                  label: `Entradas (${allLedgerEntries.filter((e) => e.direcao === 'entrada').length})`,
+                },
+                {
+                  id: 'saida',
+                  label: `Saídas (${allLedgerEntries.filter((e) => e.direcao === 'saida').length})`,
+                },
+                {
+                  id: 'transferencia',
+                  label: `Transferências (${allLedgerEntries.filter((e) => isLedgerTransfer(e)).length})`,
+                },
+              ] as const
+            ).map((pill) => {
+              const active = ledgerFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setLedgerFilter(pill.id)}
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {allLedgerEntries.length === 0 ? (
+          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center flex flex-col items-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
+              <History className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <div className="space-y-1 max-w-md">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                Nenhuma movimentação registrada ainda
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Cada pagamento de despesa, transferência Pix, recebimento de salário ou aporte em caixinha aparecerá automaticamente aqui para conferência do seu extrato.
+              </p>
+            </div>
+            {state.bancos.length >= 2 ? (
+              <button
+                type="button"
+                onClick={onOpenPixTransfer}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Transferir via Pix</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenNewBank}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Cadastrar Conta Bancária</span>
+              </button>
+            )}
+          </div>
+        ) : filteredLedgerEntries.length === 0 ? (
+          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center space-y-3">
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+              Nenhuma movimentação encontrada para este filtro
+            </p>
+            <button
+              type="button"
+              onClick={() => setLedgerFilter('all')}
+              className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Limpar Filtro do Extrato
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+            {filteredLedgerEntries.slice(0, 50).map((entry) => {
+              const isIn = entry.direcao === 'entrada';
+              const isOut = entry.direcao === 'saida';
+              return (
+                <div
+                  key={entry.id}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                        isIn
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
+                          : isOut
+                          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                          : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-400'
+                      }`}
+                    >
+                      {isIn ? (
+                        <ArrowDownLeft className="w-4 h-4" aria-hidden="true" />
+                      ) : isOut ? (
+                        <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                          {entry.descricao}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            isIn
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                              : isOut
+                              ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                              : 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
+                          }`}
+                        >
+                          {LEDGER_TYPE_LABELS[entry.tipo] || entry.tipo}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {formatLedgerTimestamp(entry.timestamp)}
+                        {entry.contaNome ? ` · Conta: ${entry.contaNome}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`font-mono tabular-nums text-base font-bold shrink-0 privacy-val ${
+                      isIn
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : isOut
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-sky-700 dark:text-sky-400'
+                    }`}
+                  >
+                    {isIn ? '+' : isOut ? '-' : ''}
+                    {fmtBRL(entry.valor)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

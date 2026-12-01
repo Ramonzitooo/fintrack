@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
 import {
+  classifyExpenseDueStatus,
   DebtItem,
+  ExpenseDueStatus,
   ExpenseItem,
   ExtraIncomeItem,
   isEssentialCategory,
@@ -11,6 +13,7 @@ import {
   sumMonthlyExtraIncome,
 } from '../utils/financeMath';
 import {
+  AlertTriangle,
   Plus,
   Settings,
   ChevronLeft,
@@ -20,6 +23,7 @@ import {
   Trash2,
   Search,
   Pencil,
+  Zap,
 } from 'lucide-react';
 
 const EXPENSE_CATEGORIES: ExpenseItem['categoria'][] = [
@@ -46,6 +50,44 @@ const EXTRA_INCOME_CATEGORIES = [
   'Outros',
 ];
 
+const DUE_STATUS_BADGES: Record<
+  ExpenseDueStatus,
+  { label: string; className: string }
+> = {
+  vencida: {
+    label: 'Vencida',
+    className:
+      'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+  },
+  vence_breve: {
+    label: 'Vence em breve',
+    className:
+      'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+  },
+  no_prazo: {
+    label: 'No prazo',
+    className:
+      'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  },
+  paga: {
+    label: 'Quitada',
+    className:
+      'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+  },
+};
+
+const QUICK_EXPENSE_CHIPS: ReadonlyArray<{
+  label: string;
+  descricao: string;
+  valor: number;
+  categoria: ExpenseItem['categoria'];
+}> = [
+  { label: 'Café R$ 15', descricao: 'Café', valor: 15, categoria: 'Alimentação' },
+  { label: 'Almoço R$ 35', descricao: 'Almoço', valor: 35, categoria: 'Alimentação' },
+  { label: 'Transporte R$ 25', descricao: 'Transporte', valor: 25, categoria: 'Transporte' },
+  { label: 'Mercado R$ 100', descricao: 'Mercado', valor: 100, categoria: 'Alimentação' },
+];
+
 interface ExpensesTabProps {
   state: AppState;
   onChangeMonth: (delta: number) => void;
@@ -69,10 +111,18 @@ interface ExpensesTabProps {
   ) => void;
   onAddDebt: (debt: Omit<DebtItem, 'id'>) => void;
   onDeleteDebt: (id: string) => void;
+  onUpdateDebt?: (debt: DebtItem) => void;
   onUpdateExpense?: (expense: ExpenseItem) => void;
   onAddExtraIncome?: (item: Omit<ExtraIncomeItem, 'id'>) => void;
   onToggleExtraIncome?: (id: string) => void;
   onDeleteExtraIncome?: (id: string) => void;
+  onQuickPocketExpense?: (payload: {
+    descricao: string;
+    valor: number;
+    categoria: ExpenseItem['categoria'];
+    paga: boolean;
+    bankId?: string | null;
+  }) => void;
 }
 
 export const ExpensesTab: React.FC<ExpensesTabProps> = ({
@@ -90,12 +140,15 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   onUpdateEnvelope,
   onAddDebt,
   onDeleteDebt,
+  onUpdateDebt,
   onUpdateExpense,
   onAddExtraIncome,
   onToggleExtraIncome,
   onDeleteExtraIncome,
+  onQuickPocketExpense,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'overdue' | 'paid'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseItem['categoria']>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debtStrategy, setDebtStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
   const [extraDebtBudget, setExtraDebtBudget] = useState<number>(200);
@@ -104,6 +157,14 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const [newDebtRate, setNewDebtRate] = useState('');
   const [newDebtMin, setNewDebtMin] = useState('');
   const [debtFormError, setDebtFormError] = useState<string | null>(null);
+
+  // Estado de edição inline de dívida
+  const [editingDebtId, setEditingDebtId] = useState<string | null>(null);
+  const [editDebtName, setEditDebtName] = useState('');
+  const [editDebtBalance, setEditDebtBalance] = useState('');
+  const [editDebtRate, setEditDebtRate] = useState('');
+  const [editDebtMin, setEditDebtMin] = useState('');
+  const [editDebtError, setEditDebtError] = useState<string | null>(null);
 
   // Estado de edição inline de despesa
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
@@ -138,7 +199,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const handleSaveExpense = (d: ExpenseItem) => {
     const trimmed = editExpDesc.trim();
     if (!trimmed) {
-      setEditExpError('Informe a descrição da despesa.');
+      setEditExpError(
+        'Não foi possível salvar a despesa. A descrição está em branco. Informe um nome identificador (ex: Conta de Luz) e tente novamente.'
+      );
       return;
     }
     onUpdateExpense?.({
@@ -149,6 +212,57 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
     });
     setEditingExpenseId(null);
     setEditExpError(null);
+  };
+
+  const startEditDebt = (debt: DebtItem) => {
+    setEditingDebtId(debt.id);
+    setEditDebtName(debt.nome);
+    setEditDebtBalance(String(debt.saldoDevedor));
+    setEditDebtRate(String(debt.taxaJurosMensal));
+    setEditDebtMin(String(debt.parcelaMinima ?? 0));
+    setEditDebtError(null);
+  };
+
+  const handleSaveDebt = (debt: DebtItem) => {
+    const nome = editDebtName.trim();
+    const saldoDevedor = parseFloat(editDebtBalance);
+    const taxaJurosMensal = parseFloat(editDebtRate);
+    const parcelaMinima = editDebtMin.trim() ? parseFloat(editDebtMin) : 0;
+
+    if (!nome) {
+      setEditDebtError(
+        'Não foi possível salvar a dívida. O nome da dívida está em branco. Informe um identificador (ex: Empréstimo Pessoal) e tente novamente.'
+      );
+      return;
+    }
+    if (!Number.isFinite(saldoDevedor) || saldoDevedor <= 0) {
+      setEditDebtError(
+        'Não foi possível salvar a dívida. O saldo devedor informado é inválido ou menor ou igual a zero. Informe um valor positivo em reais.'
+      );
+      return;
+    }
+    if (!Number.isFinite(taxaJurosMensal) || taxaJurosMensal < 0) {
+      setEditDebtError(
+        'Não foi possível salvar a dívida. A taxa de juros mensal está inválida ou negativa. Digite um percentual igual ou maior que zero.'
+      );
+      return;
+    }
+    if (editDebtMin.trim() && (!Number.isFinite(parcelaMinima) || parcelaMinima < 0)) {
+      setEditDebtError(
+        'Não foi possível salvar a dívida. A parcela mínima informada é inválida ou negativa. Informe um valor igual ou maior que R$ 0,00.'
+      );
+      return;
+    }
+
+    onUpdateDebt?.({
+      ...debt,
+      nome,
+      saldoDevedor,
+      taxaJurosMensal,
+      parcelaMinima,
+    });
+    setEditingDebtId(null);
+    setEditDebtError(null);
   };
 
   const totalPrevisto = sumMoney(despesasMes.map((d) => d.valor || 0));
@@ -173,9 +287,22 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
 
   const divisorCadencia = (c: string) => (c === 'semanal' || c === 'fds' ? 4 : c === 'quinzenal' ? 2 : 1);
 
+  const overdueCount = despesasMes.filter(
+    (d) => classifyExpenseDueStatus(d, comp) === 'vencida'
+  ).length;
+  const hasActiveFilters =
+    statusFilter !== 'all' || categoryFilter !== 'all' || searchQuery.trim().length > 0;
+  const clearExpenseFilters = () => {
+    setStatusFilter('all');
+    setCategoryFilter('all');
+    setSearchQuery('');
+  };
+
   const filteredExpenses = despesasMes.filter((d) => {
     if (statusFilter === 'pending' && d.paga) return false;
     if (statusFilter === 'paid' && !d.paga) return false;
+    if (statusFilter === 'overdue' && classifyExpenseDueStatus(d, comp) !== 'vencida') return false;
+    if (categoryFilter !== 'all' && d.categoria !== categoryFilter) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return d.descricao.toLowerCase().includes(q) || d.categoria.toLowerCase().includes(q);
@@ -208,44 +335,80 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <button
+              type="button"
               onClick={onOpenTemplateModal}
-              className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Molde de Contas Fixas</span>
+              <Settings className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Configurar Molde Fixo</span>
             </button>
             <button
+              type="button"
               onClick={onOpenNewExpenseModal}
-              className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Registrar Gasto Avulso</span>
             </button>
           </div>
         </div>
 
+        {/* Atalhos 1-Toque de Bolso Rápido (quando disponível) */}
+        {onQuickPocketExpense && (
+          <div className="flex flex-wrap items-center gap-2 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-800/50 rounded-xl px-4 py-3">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 mr-1">
+              <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Lançamento 1-Toque:</span>
+            </span>
+            {QUICK_EXPENSE_CHIPS.map((chip) => {
+              const firstBank = state.bancos[0] || null;
+              return (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={() =>
+                    onQuickPocketExpense({
+                      descricao: chip.descricao,
+                      valor: chip.valor,
+                      categoria: chip.categoria,
+                      paga: Boolean(firstBank),
+                      bankId: firstBank ? firstBank.id : null,
+                    })
+                  }
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/50 text-xs font-semibold text-slate-800 dark:text-slate-200 font-mono tabular-nums privacy-val transition-colors cursor-pointer"
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Navegador de Competência */}
         <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
+              type="button"
               onClick={() => onChangeMonth(-1)}
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
+              <ChevronLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Mês Anterior</span>
             </button>
             <button
+              type="button"
               onClick={onGoToCurrentMonth}
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="min-h-[44px] px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               Mês Atual
             </button>
             <button
+              type="button"
               onClick={() => onChangeMonth(1)}
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
             >
               <span>Próximo Mês</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
 
@@ -379,11 +542,12 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                       {item.options.map((opt) => (
                         <button
                           key={opt.id}
+                          type="button"
                           aria-pressed={item.config.cadencia === opt.id}
                           onClick={() =>
                             onUpdateEnvelope(item.key, item.config.total, opt.id as any)
                           }
-                          className={`flex-1 py-1 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                          className={`min-h-[44px] flex-1 py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                             item.config.cadencia === opt.id
                               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                               : 'text-slate-600 dark:text-slate-400'
@@ -433,22 +597,30 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
           </div>
         </div>
 
-        {/* Barra de Filtro e Busca */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg w-fit">
-            {[
-              { id: 'all', label: `Todas (${despesasMes.length})` },
-              { id: 'pending', label: `Pendentes (${despesasMes.filter((d) => !d.paga).length})` },
-              { id: 'paid', label: `Pagas (${despesasMes.filter((d) => d.paga).length})` },
-            ].map((tab) => (
+        {/* Barra de Filtro, Categoria e Busca */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filtrar despesas por status"
+          >
+            {(
+              [
+                { id: 'all', label: `Todas (${despesasMes.length})` },
+                { id: 'pending', label: `Pendentes (${despesasMes.filter((d) => !d.paga).length})` },
+                { id: 'overdue', label: `Vencidas (${overdueCount})` },
+                { id: 'paid', label: `Pagas (${despesasMes.filter((d) => d.paga).length})` },
+              ] as const
+            ).map((tab) => (
               <button
                 key={tab.id}
+                type="button"
                 aria-pressed={statusFilter === tab.id}
-                onClick={() => setStatusFilter(tab.id as any)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                onClick={() => setStatusFilter(tab.id)}
+                className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   statusFilter === tab.id
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {tab.label}
@@ -456,44 +628,108 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
             ))}
           </div>
 
-          <div className="relative flex-1 max-w-xs">
-            <Search className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrar conta ou categoria..."
-              aria-label="Filtrar despesas por nome ou categoria"
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 flex-1 lg:max-w-lg">
+            <div className="flex-1">
+              <label
+                htmlFor="exp-search"
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+              >
+                Buscar por descrição
+              </label>
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="exp-search"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Ex: Aluguel, Mercado, Internet..."
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="sm:w-44">
+              <label
+                htmlFor="exp-category-filter"
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+              >
+                Categoria
+              </label>
+              <select
+                id="exp-category-filter"
+                value={categoryFilter}
+                onChange={(e) =>
+                  setCategoryFilter(e.target.value as 'all' | ExpenseItem['categoria'])
+                }
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+              >
+                <option value="all">Todas as categorias</option>
+                {EXPENSE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 
         {/* Lista de Despesas */}
-        {filteredExpenses.length === 0 ? (
+        {despesasMes.length === 0 ? (
           <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-              Nenhuma despesa encontrada para este filtro em {formatMonthYear(comp)}
+            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              Nenhuma despesa cadastrada em {formatMonthYear(comp)}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+              Importe automaticamente suas contas recorrentes do molde fixo ou registre um gasto avulso para acompanhar vencimentos e seu Saldo Livre Real.
             </p>
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
+                type="button"
                 onClick={onSyncTemplateToMonth}
-                className="px-3.5 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer transition-colors"
               >
-                Importar Contas do Molde Recorrente
+                Importar Contas do Molde
               </button>
               <button
+                type="button"
                 onClick={onOpenNewExpenseModal}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
               >
-                + Lançar Gasto Avulso
+                Registrar Gasto Avulso
               </button>
             </div>
+          </div>
+        ) : filteredExpenses.length === 0 ? (
+          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
+            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              Nenhuma despesa corresponde aos filtros aplicados
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+              Ajuste o termo de busca, a categoria ou o status selecionado para visualizar os lançamentos de {formatMonthYear(comp)}.
+            </p>
+            {hasActiveFilters && (
+              <div className="flex items-center justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={clearExpenseFilters}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Limpar Filtros
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
             {filteredExpenses.map((d) => {
               const isEssencial = isEssentialCategory(d.categoria, d.natureza);
+              const dueStatus = classifyExpenseDueStatus(d, comp);
+              const dueBadge = DUE_STATUS_BADGES[dueStatus];
               return (
                 <div
                   key={d.id}
@@ -510,6 +746,11 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                           }`}
                         >
                           {d.descricao}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${dueBadge.className}`}
+                        >
+                          {dueBadge.label}
                         </span>
                         {d.totalParcelas && d.totalParcelas > 1 && (
                           <span className="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 text-[11px] font-semibold font-mono tabular-nums">
@@ -549,19 +790,21 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                       <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
                         {d.paga ? (
                           <button
+                            type="button"
                             onClick={() => onRefundExpense(d.id)}
                             className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Desfazer</span>
+                            <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Estornar Baixa</span>
                           </button>
                         ) : (
                           <button
+                            type="button"
                             onClick={() => onOpenPayExpenseModal(d.id)}
                             className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Pagar</span>
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Quitar Conta</span>
                           </button>
                         )}
                         <button
@@ -572,22 +815,24 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                           aria-label={`Editar despesa ${d.descricao}`}
                           className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center gap-1"
                         >
-                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Editar</span>
+                          <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Editar Despesa</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => onEditExpenseAmount(d.id)}
                           aria-label={`Ajustar valor de ${d.descricao}`}
                           className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center"
                         >
-                          Valor
+                          Ajustar Valor
                         </button>
                         <button
+                          type="button"
                           onClick={() => onDeleteExpense(d.id)}
                           aria-label={`Remover despesa ${d.descricao}`}
                           className="min-h-[44px] min-w-[44px] p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer inline-flex items-center justify-center"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -675,13 +920,13 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                           onClick={() => setEditingExpenseId(null)}
                           className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                         >
-                          Cancelar
+                          Cancelar Edição
                         </button>
                         <button
                           type="submit"
                           className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
                         >
-                          Salvar
+                          Salvar Despesa
                         </button>
                       </div>
                     </form>
@@ -726,11 +971,15 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
             const desc = extraDesc.trim();
             const val = parseFloat(extraVal);
             if (!desc) {
-              setExtraFormError('Informe a descrição da receita extra.');
+              setExtraFormError(
+                'Não foi possível adicionar a receita extra. A descrição está em branco. Informe a origem do valor (ex: Freelance, Reembolso) e tente novamente.'
+              );
               return;
             }
             if (!Number.isFinite(val) || val <= 0) {
-              setExtraFormError('Informe um valor maior que zero.');
+              setExtraFormError(
+                'Não foi possível adicionar a receita extra. O valor informado é inválido ou menor ou igual a zero. Digite um valor positivo em reais.'
+              );
               return;
             }
             setExtraFormError(null);
@@ -902,7 +1151,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               type="button"
               aria-pressed={debtStrategy === 'avalanche'}
               onClick={() => setDebtStrategy('avalanche')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-3 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 debtStrategy === 'avalanche'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -914,7 +1163,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               type="button"
               aria-pressed={debtStrategy === 'snowball'}
               onClick={() => setDebtStrategy('snowball')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-3 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 debtStrategy === 'snowball'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -935,19 +1184,27 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
             const parcelaMin = newDebtMin.trim() ? parseFloat(newDebtMin) : 0;
 
             if (!nome) {
-              setDebtFormError('Informe o nome da dívida ou financiamento.');
+              setDebtFormError(
+                'Não foi possível cadastrar a dívida. O nome da dívida está em branco. Informe um identificador (ex: Empréstimo Pessoal) e tente novamente.'
+              );
               return;
             }
             if (!Number.isFinite(saldo) || saldo <= 0) {
-              setDebtFormError('Informe um saldo devedor maior que zero.');
+              setDebtFormError(
+                'Não foi possível cadastrar a dívida. O saldo devedor informado é inválido ou menor ou igual a zero. Informe um valor positivo em reais.'
+              );
               return;
             }
             if (!Number.isFinite(taxa) || taxa <= 0) {
-              setDebtFormError('Informe uma taxa de juros mensal maior que zero.');
+              setDebtFormError(
+                'Não foi possível cadastrar a dívida. A taxa de juros mensal está inválida ou zerada. Informe o percentual mensal cobrado pela instituição.'
+              );
               return;
             }
             if (newDebtMin.trim() && (!Number.isFinite(parcelaMin) || parcelaMin <= 0)) {
-              setDebtFormError('A parcela mínima deve ser maior que zero.');
+              setDebtFormError(
+                'Não foi possível cadastrar a dívida. A parcela mínima informada é inválida ou zerada. Informe um valor positivo em reais ou deixe em branco.'
+              );
               return;
             }
 
@@ -1036,9 +1293,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
             <div>
               <button
                 type="submit"
-                className="w-full py-2 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                className="w-full min-h-[44px] py-2 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
               >
-                + Cadastrar Dívida
+                Cadastrar Dívida
               </button>
             </div>
           </div>
@@ -1182,36 +1439,170 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               {sortedDebts.map((debt, idx) => {
                 const custoJurosMes = (debt.saldoDevedor * debt.taxaJurosMensal) / 100;
                 return (
-                  <div key={debt.id} className="py-3 flex items-center justify-between gap-4 text-xs">
-                    <div>
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {idx + 1}º Prioridade: {debt.nome}
-                      </span>
-                      <span className="text-slate-600 dark:text-slate-400 mx-2" aria-hidden="true">·</span>
-                      <span className="text-rose-600 dark:text-rose-400 font-medium privacy-val">
-                        Taxa: {debt.taxaJurosMensal}% a.m. (~<span className="font-mono tabular-nums">{fmtBRL(custoJurosMes)}</span>/mês só de juros)
-                      </span>
-                      {debt.parcelaMinima > 0 && (
-                        <>
-                          <span className="text-slate-600 dark:text-slate-400 mx-2" aria-hidden="true">·</span>
-                          <span className="text-slate-600 dark:text-slate-400 privacy-val">
-                            Parcela mín.: <span className="font-mono tabular-nums">{fmtBRL(debt.parcelaMinima)}</span>
-                          </span>
-                        </>
-                      )}
+                  <div key={debt.id} className="py-3.5 space-y-3 text-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {idx + 1}º Prioridade: {debt.nome}
+                        </span>
+                        <span className="text-slate-600 dark:text-slate-400 mx-2" aria-hidden="true">·</span>
+                        <span className="text-rose-600 dark:text-rose-400 font-medium privacy-val">
+                          Taxa: {debt.taxaJurosMensal}% a.m. (~<span className="font-mono tabular-nums">{fmtBRL(custoJurosMes)}</span>/mês só de juros)
+                        </span>
+                        {debt.parcelaMinima > 0 && (
+                          <>
+                            <span className="text-slate-600 dark:text-slate-400 mx-2" aria-hidden="true">·</span>
+                            <span className="text-slate-600 dark:text-slate-400 privacy-val">
+                              Parcela mín.: <span className="font-mono tabular-nums">{fmtBRL(debt.parcelaMinima)}</span>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-2">
+                        <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white privacy-val">
+                          {fmtBRL(debt.saldoDevedor)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            editingDebtId === debt.id ? setEditingDebtId(null) : startEditDebt(debt)
+                          }
+                          aria-label={`Editar dívida ${debt.nome}`}
+                          className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Editar Dívida</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteDebt(debt.id)}
+                          aria-label={`Remover dívida ${debt.nome}`}
+                          className="min-h-[44px] min-w-[44px] p-2 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white privacy-val">
-                        {fmtBRL(debt.saldoDevedor)}
-                      </span>
-                      <button
-                        onClick={() => onDeleteDebt(debt.id)}
-                        aria-label={`Remover dívida ${debt.nome}`}
-                        className="min-h-[44px] min-w-[44px] p-2 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer inline-flex items-center justify-center rounded-lg"
+
+                    {editingDebtId === debt.id && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSaveDebt(debt);
+                        }}
+                        className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-3"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                          <div>
+                            <label
+                              htmlFor={`edit-debt-name-${debt.id}`}
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                            >
+                              Nome da Dívida
+                            </label>
+                            <input
+                              id={`edit-debt-name-${debt.id}`}
+                              type="text"
+                              value={editDebtName}
+                              onChange={(e) => {
+                                setEditDebtName(e.target.value);
+                                if (editDebtError) setEditDebtError(null);
+                              }}
+                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor={`edit-debt-balance-${debt.id}`}
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                            >
+                              Saldo Devedor (R$)
+                            </label>
+                            <input
+                              id={`edit-debt-balance-${debt.id}`}
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={editDebtBalance}
+                              onChange={(e) => {
+                                setEditDebtBalance(e.target.value);
+                                if (editDebtError) setEditDebtError(null);
+                              }}
+                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor={`edit-debt-rate-${debt.id}`}
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                            >
+                              Taxa Mensal (% a.m.)
+                            </label>
+                            <input
+                              id={`edit-debt-rate-${debt.id}`}
+                              type="number"
+                              step="0.1"
+                              min="0"
+                              value={editDebtRate}
+                              onChange={(e) => {
+                                setEditDebtRate(e.target.value);
+                                if (editDebtError) setEditDebtError(null);
+                              }}
+                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor={`edit-debt-min-${debt.id}`}
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                            >
+                              Parcela Mínima (R$)
+                            </label>
+                            <input
+                              id={`edit-debt-min-${debt.id}`}
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={editDebtMin}
+                              onChange={(e) => {
+                                setEditDebtMin(e.target.value);
+                                if (editDebtError) setEditDebtError(null);
+                              }}
+                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+                            />
+                          </div>
+                        </div>
+
+                        {editDebtError && (
+                          <div
+                            role="alert"
+                            className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2"
+                          >
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{editDebtError}</span>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingDebtId(null)}
+                            className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            Cancelar Edição
+                          </button>
+                          <button
+                            type="submit"
+                            className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Salvar Dívida
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
                 );
               })}

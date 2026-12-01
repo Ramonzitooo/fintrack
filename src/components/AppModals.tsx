@@ -2417,6 +2417,17 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 {fmtBRL(state.salario.liquido)}
               </div>
             </div>
+            {(state.salariosRecebidosMeses || []).includes(state.competenciaAtual) && (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-3 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="leading-relaxed">
+                  O salário desta competência já foi creditado anteriormente. Confirme apenas se estiver registrando um adiantamento ou crédito complementar.
+                </p>
+              </div>
+            )}
             <div>
               <label htmlFor="sal-bank" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                 Depositar em qual Conta Bancária?

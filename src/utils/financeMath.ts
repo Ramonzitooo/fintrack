@@ -91,6 +91,28 @@ export interface DebtItem {
   parcelaMinima: number;
 }
 
+export type LedgerEntryType =
+  | 'despesa_paga'
+  | 'estorno'
+  | 'pix'
+  | 'aporte_caixinha'
+  | 'resgate_caixinha'
+  | 'salario'
+  | 'receita_extra';
+
+export interface LedgerEntry {
+  id: string;
+  timestamp: string;
+  competencia: string;
+  tipo: LedgerEntryType;
+  descricao: string;
+  valor: number;
+  direcao: 'entrada' | 'saida' | 'neutro';
+  contaNome?: string;
+}
+
+export const MAX_LEDGER_ITEMS = 500;
+
 /**
  * Limites defensivos do motor financeiro:
  * - MAX_SAFE_MONEY = 9e12 garante |cents| <= 9e14 < Number.MAX_SAFE_INTEGER (~9.007e15),
@@ -1490,4 +1512,118 @@ export function classifyExpenseDueStatus(
   if (daysUntilDue < 0) return 'vencida';
   if (daysUntilDue <= 3) return 'vence_breve';
   return 'no_prazo';
+}
+
+/**
+ * Insere uma movimentação no topo do extrato (ordem mais recente primeiro),
+ * garantindo valor finito >= 0 em centavos exatos e limite máximo de MAX_LEDGER_ITEMS.
+ */
+export function appendLedgerEntry(
+  list: LedgerEntry[] | undefined,
+  entry: LedgerEntry
+): LedgerEntry[] {
+  const prev = Array.isArray(list) ? list : [];
+  const safeValor = fromCents(Math.max(0, toCents(entry.valor)));
+  const sanitizedEntry: LedgerEntry = {
+    ...entry,
+    valor: safeValor,
+  };
+  return [sanitizedEntry, ...prev].slice(0, MAX_LEDGER_ITEMS);
+}
+
+export interface PocketPurchaseVerdict {
+  valor: number;
+  saldoLivreApos: number;
+  diasDeDiariaConsumidos: number;
+  horasDeVida: number;
+  status: 'tranquilo' | 'atencao' | 'risco';
+  recomendacao: string;
+}
+
+function formatBrlCompact(val: number): string {
+  return val.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+/**
+ * Avalia em centavos exatos se o usuário pode realizar uma compra hoje
+ * considerando saldo livre, diária segura, horas de vida e fôlego do melhor cartão.
+ */
+export function evaluatePocketPurchase(params: {
+  amount: number;
+  saldoLivre: number;
+  diariaSegura: number;
+  valorHoraLiquido: number;
+  bestCardName?: string;
+  bestCardGraceDays?: number;
+}): PocketPurchaseVerdict {
+  const valor = fromCents(Math.max(0, toCents(params.amount)));
+  const saldoLivre = fromCents(toCents(params.saldoLivre));
+  const diariaSegura = fromCents(Math.max(0, toCents(params.diariaSegura)));
+  const valorHoraLiquido = fromCents(Math.max(0, toCents(params.valorHoraLiquido)));
+
+  const saldoLivreApos = subMoney(saldoLivre, valor);
+  const diasDeDiariaConsumidos =
+    diariaSegura > 0
+      ? Math.round((valor / diariaSegura) * 10) / 10
+      : valor > 0
+        ? Infinity
+        : 0;
+  const horasDeVida =
+    valorHoraLiquido > 0 ? Math.round((valor / valorHoraLiquido) * 10) / 10 : 0;
+
+  let status: PocketPurchaseVerdict['status'];
+  if (saldoLivreApos < 0) {
+    status = 'risco';
+  } else if (saldoLivreApos < 300 || diasDeDiariaConsumidos > 3) {
+    status = 'atencao';
+  } else {
+    status = 'tranquilo';
+  }
+
+  const cardName = typeof params.bestCardName === 'string' ? params.bestCardName.trim() : '';
+  const graceDays =
+    params.bestCardGraceDays !== undefined && Number.isFinite(params.bestCardGraceDays)
+      ? Math.trunc(params.bestCardGraceDays)
+      : 0;
+  const hasGoodCardGrace = cardName.length > 0 && graceDays >= 20;
+
+  let recomendacao: string;
+  if (valor === 0) {
+    if (saldoLivreApos < 0) {
+      recomendacao = `Seu saldo livre está negativo em ${formatBrlCompact(Math.abs(saldoLivreApos))}. Priorize recompor o caixa antes de novas compras.`;
+    } else {
+      recomendacao = 'Informe um valor maior que zero para avaliar o impacto no seu caixa hoje.';
+    }
+  } else if (status === 'risco') {
+    recomendacao = `Esta compra deixa seu saldo livre negativo em ${formatBrlCompact(Math.abs(saldoLivreApos))}. Evite agora ou aguarde o próximo salário.`;
+    if (hasGoodCardGrace) {
+      recomendacao += ` Se for indispensável, o cartão ${cardName} dá ${graceDays} dias de fôlego, mas só use com plano para a fatura.`;
+    }
+  } else if (status === 'atencao') {
+    if (Number.isFinite(diasDeDiariaConsumidos) && diasDeDiariaConsumidos > 0) {
+      recomendacao = `Cabe no caixa, mas consome ${diasDeDiariaConsumidos} dia(s) da diária segura e reduz o saldo livre para ${formatBrlCompact(saldoLivreApos)}. Avalie se é prioridade.`;
+    } else {
+      recomendacao = `Cabe no caixa com margem apertada, reduzindo o saldo livre para ${formatBrlCompact(saldoLivreApos)}. Avalie se é prioridade.`;
+    }
+    if (hasGoodCardGrace) {
+      recomendacao += ` O cartão ${cardName} oferece ${graceDays} dias de fôlego para preservar o saldo à vista.`;
+    }
+  } else {
+    recomendacao = `Compra tranquila: mantém ${formatBrlCompact(saldoLivreApos)} de saldo livre e consome ${diasDeDiariaConsumidos} dia(s) da diária segura.`;
+    if (hasGoodCardGrace) {
+      recomendacao += ` Você também pode usar o cartão ${cardName} com ${graceDays} dias de fôlego.`;
+    }
+  }
+
+  return {
+    valor,
+    saldoLivreApos,
+    diasDeDiariaConsumidos,
+    horasDeVida,
+    status,
+    recomendacao,
+  };
 }

@@ -142,7 +142,7 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
       {/* 2. Auditoria Matemática Comparativa (Antes vs Depois com os números reais do usuário) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
-          <Calculator className="w-4 h-4 text-emerald-600" />
+          <Calculator className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
           <span>Auditoria Matemática Ao Vivo com os Seus Dados</span>
         </div>
         <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
@@ -285,7 +285,7 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
       {/* 3. Novas Funções Implementadas para Qualquer Pessoa Usar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
-          <Sparkles className="w-4 h-4 text-emerald-600" />
+          <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
           <span>Novas Funcionalidades Adicionadas</span>
         </div>
         <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
@@ -303,11 +303,12 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               </p>
             </div>
             <button
+              type="button"
               onClick={() => onNavigate('contracheque')}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline w-fit"
+              className="mt-4 min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 transition-colors cursor-pointer w-fit"
             >
-              <span>Testar no Contracheque</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Abrir Contracheque</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
 
@@ -321,11 +322,12 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               </p>
             </div>
             <button
+              type="button"
               onClick={() => onNavigate('despesas')}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline w-fit"
+              className="mt-4 min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 transition-colors cursor-pointer w-fit"
             >
               <span>Ver Envelopes em Despesas</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
 
@@ -339,11 +341,12 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               </p>
             </div>
             <button
+              type="button"
               onClick={() => onNavigate('cartoes')}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline w-fit"
+              className="mt-4 min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 transition-colors cursor-pointer w-fit"
             >
-              <span>Abrir Cartões & Simulador</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Abrir Cartões e Simulador</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
 
@@ -357,11 +360,12 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               </p>
             </div>
             <button
+              type="button"
               onClick={() => onNavigate('despesas')}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline w-fit"
+              className="mt-4 min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 transition-colors cursor-pointer w-fit"
             >
-              <span>Ver Planejador de Dívidas</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Abrir Planejador de Dívidas</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>

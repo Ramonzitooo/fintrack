@@ -33,7 +33,7 @@ A aplicação opera em duas frentes interoperáveis:
 │ • Versão Legado:   HTML5 + CSS3 + JS Vanilla autocontido (app.html)    │
 │ • Armazenamento:   Web Storage (localStorage) + Cofre AES-256-GCM      │
 │ • PWA & Blindagem: Offline-First (Service Worker + CSP + zero fontes externas) │
-│ • Testes & CI/CD:  Node.js Native Test Suite (37 testes unitários TS: 28 financeMath + 9 cryptoVault + 6 suítes legado) │
+│ • Testes & CI/CD:  Node.js Native Test Suite (74 testes unitários TS: 40 financeMath + 16 cryptoVault + 18 taxRtcMath + 6 suítes legado) │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -104,6 +104,7 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
 1. **Visão Geral (`tab-visao-geral`):**
    * **Cockpit Vital:** Cards consolidados de Salário Líquido, Contas Fixas do Mês, Patrimônio Guardado em Caixinhas e Saldo Livre Real com Badge de Saúde de Caixa (Saudável, Apertado ou Negativo).
    * **Diária Segura até o Próximo Salário:** Indicador proeminente que converte a sobra financeira em um teto diário de gastos com badge de ritmo (Folgado, Equilibrado, Apertado ou Sobra Esgotada).
+   * **Assistente de Bolso:** **Bolso Rápido (1-Toque)** por texto natural ou atalhos rápidos + **FAB Mobile** (`56x56px`), avaliador determinístico **"Posso Comprar Isso Hoje?"** (`evaluatePocketPurchase`) e resumo das **Últimas Movimentações do Extrato**.
    * **Termômetro do Ciclo 50/30/20:** Monitor visual da divisão da renda entre Essenciais ($\le 50\%$), Aportes ($\ge 20\%$) e Margem Residual.
    * **Matriz de Conciliação:** Balanço bidirecional cruzando custódia física (Bancos) com carimbos financeiros (Caixinhas, Contas a Pagar e Saldo Livre).
    * **Monitor de Velocidade das Caixinhas:** Previsão temporal de conclusão das metas com simulação *What-If*.
@@ -112,6 +113,7 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
 
 2. **Bancos & Saldos (`tab-bancos`):**
    * Gestão de contas bancárias, contas de pagamento e carteira física com **edição inline (CRUD)** de instituição, modalidade, saldo e rentabilidade.
+   * **Extrato de Movimentações Recentes:** Histórico auditável local (`MAX_LEDGER_ITEMS = 500`) de pagamentos, estornos, salários, receitas extras, transferências Pix e aportes/resgates em caixinhas, com filtros por direção.
    * Classificação por modalidade: Corrente, Poupança, Investimentos ou Carteira.
    * Marcador de rentabilidade automática (Rende 100% CDI vs. Dinheiro Parado sem rendimento).
    * KPIs de liquidez total, volume rendendo juros e rendimento passivo mensal estimado.
@@ -125,7 +127,7 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
 4. **Contracheque & Salário (`tab-contracheque`):**
    * Configuração da cadência de pagamento: 5º dia útil (com salto automático de sábados e domingos), dia fixo mensal ou data personalizada.
    * Discriminação de proventos (salário base, bonificações, extras) e descontos legais calculados automaticamente pelas **tabelas oficiais INSS/IRRF 2026 (Lei 15.270/2025)** com suporte a dependentes.
-   * Botão de execução **"Receber Salário"**: credita o valor líquido na conta bancária de escolha e executa automaticamente as transferências para as caixinhas programadas.
+   * Botão de execução **"Receber Salário"** com **trava/alerta visual de salário já creditado na competência** (`salariosRecebidosMeses`): credita o valor líquido na conta bancária de escolha e executa automaticamente as transferências para as caixinhas programadas.
    * **Motor Anti-Impulso de "Horas de Vida":** Converte o valor de qualquer compra no tempo líquido exato de trabalho necessário para quitá-la com base no valor-hora oficial da CLT.
    * Histórico de folhas de pagamento com relatórios de evolução salarial.
 
@@ -138,11 +140,11 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
    * Monitor da competência ativa: Total lançado, contas já quitadas, contas pendentes e progresso de quitação.
    * **Parcelas Multi-Mês (1x a 48x):** Geração automática de parcelas distribuídas nas competências futuras (`generateInstallmentExpenses`), com preservação de grupo de parcelamento e ajuste de centavos na primeira parcela.
    * **Receitas Avulsas Mensais (`receitasPorMes`):** Cadastro, marcação de recebimento e exclusão de entradas extras integradas ao fluxo de caixa.
-   * **Simulador de Quitação de Dívidas (Avalanche vs. Bola de Neve):** Comparação determinística (`simulateDebtPayoff`) entre priorização por maior taxa de juros (*Avalanche*) e menor saldo devedor (*Bola de Neve*), exibindo prazo, juros totais e ordem de quitação.
+   * **Simulador de Quitação de Dívidas (Avalanche vs. Bola de Neve) com Edição Inline:** Comparação determinística (`simulateDebtPayoff`) entre priorização por maior taxa de juros (*Avalanche*) e menor saldo devedor (*Bola de Neve*), exibindo prazo, juros totais, ordem de quitação e **edição inline de dívidas** com validação defensiva.
    * **Fatiador Semanal de Envelopes:** Decomposição dos gastos variáveis mensais em metas de consumo semanal ou quinzenal para Supermercado, Lazer e Combustível.
-   * **Lançamento Rápido em 1 Toque:** Chips ergonômicos com atalhos de valor (R$ 15, R$ 30, R$ 50, R$ 100, R$ 200).
+   * **Lançamento Rápido em 1 Toque:** Chips ergonômicos com atalhos de valor e despesas de rotina.
    * **Molde de Despesas Fixas Recorrentes:** Cadastro de despesas molde (aluguel, condomínio, internet, luz) que são replicadas automaticamente a cada nova competência mensal.
-   * Listagem de lançamentos com **edição inline (CRUD)**, status de quitação (Paga/Pendente), filtro por categorias e estorno automático com recomposição do saldo da conta bancária de débito.
+   * Listagem de lançamentos com **busca textual, filtros de status/categoria, badges de vencimento (Vencida / Vence em breve / Paga)**, **edição inline (CRUD)** e estorno automático com recomposição do saldo da conta bancária de débito.
 
 7. **Impostos & Reforma Tributária (RTC) — Aba Opcional:**
    * **Regime Regular (CBS / IBS / IS 2026–2033):** Simulador determinístico da transição da Reforma Tributária do Consumo com alíquotas de referência por ano-calendário, regimes diferenciados e apuração de débitos/créditos.

@@ -220,7 +220,9 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
     setXmlUploadError(null);
     setPdfFeedback(null);
     if (file.size > MAX_NFSE_XML_BYTES) {
-      setXmlUploadError('Arquivo XML excede o limite máximo de 2 MB.');
+      setXmlUploadError(
+        'Não foi possível carregar o arquivo XML. O arquivo excede o limite de segurança de 2 MB. Exporte apenas o XML individual da NFS-e e tente novamente.'
+      );
       e.target.value = '';
       return;
     }
@@ -229,7 +231,9 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
       setXmlFileName(file.name);
       setXmlText(content);
     } catch {
-      setXmlUploadError('Não foi possível ler o arquivo XML selecionado.');
+      setXmlUploadError(
+        'Não foi possível ler o arquivo XML selecionado. O navegador não conseguiu acessar o conteúdo do arquivo. Verifique as permissões ou cole o texto XML manualmente abaixo.'
+      );
     } finally {
       e.target.value = '';
     }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
 import {
   addMoney,
@@ -10,23 +10,34 @@ import {
   calculateGoalMonthsCompound,
   calculateSafeDailyAllowance,
   classifyExpenseDueStatus,
+  evaluatePocketPurchase,
+  ExpenseItem,
+  parseQuickExpenseCommand,
   subMoney,
   sumMoney,
   sumMonthlyExtraIncome,
 } from '../utils/financeMath';
 import {
   AlertTriangle,
+  ArrowDownLeft,
+  ArrowLeftRight,
   ArrowRight,
+  ArrowUpRight,
   Calendar,
   CheckCircle2,
   Circle,
   Clock,
+  History,
   Landmark,
   PieChart,
   PiggyBank,
   Receipt,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingBag,
   Sparkles,
   Wallet,
+  Zap,
 } from 'lucide-react';
 
 interface OverviewTabProps {
@@ -37,6 +48,13 @@ interface OverviewTabProps {
   onOpenPaydayModal: () => void;
   onOpenAporteModal: (caixinhaId: string) => void;
   onLoadDemoData?: () => void;
+  onQuickPocketExpense?: (payload: {
+    descricao: string;
+    valor: number;
+    categoria: ExpenseItem['categoria'];
+    paga: boolean;
+    bankId?: string | null;
+  }) => void;
 }
 
 const DONUT_PALETTE = [
@@ -52,6 +70,28 @@ const DONUT_PALETTE = [
   '#475569', // slate-600
 ] as const;
 
+const QUICK_POCKET_CHIPS: ReadonlyArray<{
+  label: string;
+  descricao: string;
+  valor: number;
+  categoria: ExpenseItem['categoria'];
+}> = [
+  { label: 'Café R$ 15', descricao: 'Café', valor: 15, categoria: 'Alimentação' },
+  { label: 'Almoço R$ 35', descricao: 'Almoço', valor: 35, categoria: 'Alimentação' },
+  { label: 'Transporte R$ 25', descricao: 'Transporte', valor: 25, categoria: 'Transporte' },
+  { label: 'Mercado R$ 100', descricao: 'Mercado', valor: 100, categoria: 'Alimentação' },
+];
+
+function formatLedgerShortDate(iso: string): string {
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return iso;
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const min = String(dt.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm} ${hh}:${min}`;
+}
+
 export const OverviewTab: React.FC<OverviewTabProps> = ({
   state,
   daysUntilNextPayday,
@@ -60,7 +100,15 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onOpenPaydayModal,
   onOpenAporteModal,
   onLoadDemoData,
+  onQuickPocketExpense,
 }) => {
+  const [quickExpenseText, setQuickExpenseText] = useState('');
+  const [quickExpenseFeedback, setQuickExpenseFeedback] = useState<{
+    type: 'ok' | 'error';
+    message: string;
+  } | null>(null);
+  const [pocketBuyInput, setPocketBuyInput] = useState('');
+
   const comp = state.competenciaAtual;
   const despesasMes = state.despesasPorMes[comp] || [];
   const totalBancos = sumMoney(state.bancos.map((b) => b.saldo || 0));
@@ -264,6 +312,62 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           .toFixed(1)
           .replace('.', ',')}%).`
       : `Sem despesas registradas em ${formatMonthYear(comp)}.`;
+
+  // Assistente de Bolso (1-Toque + Posso Comprar + Últimas Movimentações)
+  const defaultPocketBank = state.bancos[0] || null;
+  const valorHoraLiquido = rendaTotalMes > 0 ? rendaTotalMes / 220 : 0;
+  const parsedPocketBuy = parseFloat(pocketBuyInput.replace(',', '.'));
+  const pocketBuyAmount =
+    Number.isFinite(parsedPocketBuy) && parsedPocketBuy > 0 ? parsedPocketBuy : 0;
+  const purchaseVerdict = evaluatePocketPurchase({
+    amount: pocketBuyAmount,
+    saldoLivre,
+    diariaSegura,
+    valorHoraLiquido,
+    bestCardName: melhorCartao?.nome,
+    bestCardGraceDays: melhorCartao ? melhorPrazo : undefined,
+  });
+  const ultimasMovimentacoes = (state.movimentacoes || []).slice(0, 5);
+
+  const triggerPocketExpense = (payload: {
+    descricao: string;
+    valor: number;
+    categoria: ExpenseItem['categoria'];
+  }) => {
+    const paga = Boolean(defaultPocketBank);
+    onQuickPocketExpense?.({
+      descricao: payload.descricao,
+      valor: payload.valor,
+      categoria: payload.categoria,
+      paga,
+      bankId: defaultPocketBank ? defaultPocketBank.id : null,
+    });
+    setQuickExpenseFeedback({
+      type: 'ok',
+      message: paga && defaultPocketBank
+        ? `Gasto "${payload.descricao}" (${fmtBRL(payload.valor)}) registrado e debitado de ${defaultPocketBank.nome}.`
+        : `Gasto "${payload.descricao}" (${fmtBRL(payload.valor)}) salvo como pendente na aba Despesas.`,
+    });
+  };
+
+  const handleQuickPocketSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseQuickExpenseCommand(quickExpenseText);
+    if (!parsed) {
+      setQuickExpenseFeedback({
+        type: 'error',
+        message:
+          'Não foi possível interpretar o gasto informado. Faltou identificar uma descrição e um valor numérico válido. Digite no formato "café 18,50 pix" e tente novamente.',
+      });
+      return;
+    }
+    triggerPocketExpense({
+      descricao: parsed.descricao,
+      valor: parsed.valor,
+      categoria: parsed.categoria,
+    });
+    setQuickExpenseText('');
+  };
 
   return (
     <div className="space-y-6">
@@ -703,6 +807,316 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* ZONA 1.5: ASSISTENTE DE BOLSO (BOLSO RÁPIDO 1-TOQUE & POSSO COMPRAR ISSO HOJE?) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Widget 1: Bolso Rápido (1-Toque) */}
+        <section
+          aria-labelledby="pocket-quick-heading"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4"
+        >
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  <Zap className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Assistente de Bolso</span>
+                </div>
+                <h2
+                  id="pocket-quick-heading"
+                  className="text-base font-bold text-slate-900 dark:text-white mt-0.5"
+                >
+                  Bolso Rápido (1-Toque)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {defaultPocketBank
+                    ? `Debita imediatamente de ${defaultPocketBank.nome} e atualiza sua Diária Segura.`
+                    : 'Sem conta cadastrada: o gasto entra como pendente na aba Despesas.'}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleQuickPocketSubmit} className="space-y-2.5">
+              <div>
+                <label
+                  htmlFor="pocket-quick-input"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Lançamento por texto natural
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="pocket-quick-input"
+                    type="text"
+                    value={quickExpenseText}
+                    onChange={(e) => {
+                      setQuickExpenseText(e.target.value);
+                      if (quickExpenseFeedback) setQuickExpenseFeedback(null);
+                    }}
+                    placeholder="ex.: café 18,50 pix"
+                    className="flex-1 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Registrar Gasto</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                Atalhos rápidos de rotina (1 clique):
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {QUICK_POCKET_CHIPS.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() =>
+                      triggerPocketExpense({
+                        descricao: chip.descricao,
+                        valor: chip.valor,
+                        categoria: chip.categoria,
+                      })
+                    }
+                    className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:border-emerald-300 dark:hover:border-emerald-700 text-xs font-semibold text-slate-800 dark:text-slate-200 font-mono tabular-nums privacy-val transition-colors cursor-pointer"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {quickExpenseFeedback && (
+            <div
+              role={quickExpenseFeedback.type === 'error' ? 'alert' : 'status'}
+              aria-live="polite"
+              className={`rounded-lg border px-3 py-2 text-xs font-medium flex items-start gap-2 ${
+                quickExpenseFeedback.type === 'error'
+                  ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                  : 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+              }`}
+            >
+              {quickExpenseFeedback.type === 'error' ? (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <span className={quickExpenseFeedback.type === 'ok' ? 'privacy-val' : undefined}>
+                {quickExpenseFeedback.message}
+              </span>
+            </div>
+          )}
+        </section>
+
+        {/* Widget 2: Posso Comprar Isso Hoje? */}
+        <section
+          aria-labelledby="pocket-buy-heading"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4"
+        >
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-700 dark:text-sky-400">
+                  <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Decisão Determinística</span>
+                </div>
+                <h2
+                  id="pocket-buy-heading"
+                  className="text-base font-bold text-slate-900 dark:text-white mt-0.5"
+                >
+                  Posso Comprar Isso Hoje?
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Avalia o impacto real no seu Saldo Livre, na Diária Segura e em Horas de Vida.
+                </p>
+              </div>
+
+              {pocketBuyAmount > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold shrink-0 border ${
+                    purchaseVerdict.status === 'tranquilo'
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : purchaseVerdict.status === 'atencao'
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                      : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                  }`}
+                >
+                  {purchaseVerdict.status === 'tranquilo' ? (
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {purchaseVerdict.status === 'tranquilo'
+                      ? 'Tranquilo'
+                      : purchaseVerdict.status === 'atencao'
+                      ? 'Atenção'
+                      : 'Risco no Caixa'}
+                  </span>
+                </span>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="pocket-buy-amount"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Valor da compra desejada (R$)
+              </label>
+              <input
+                id="pocket-buy-amount"
+                type="number"
+                min="0"
+                step="0.01"
+                value={pocketBuyInput}
+                onChange={(e) => setPocketBuyInput(e.target.value)}
+                placeholder="Ex: 150,00"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  Diária Segura
+                </span>
+                <strong className="font-mono tabular-nums text-sm text-slate-900 dark:text-white mt-0.5 block">
+                  {pocketBuyAmount <= 0
+                    ? '0 dias'
+                    : Number.isFinite(purchaseVerdict.diasDeDiariaConsumidos)
+                    ? `${purchaseVerdict.diasDeDiariaConsumidos.toLocaleString('pt-BR')} dias`
+                    : 'Sem margem'}
+                </strong>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  Horas de Vida
+                </span>
+                <strong className="font-mono tabular-nums text-sm text-slate-900 dark:text-white mt-0.5 block">
+                  {valorHoraLiquido > 0
+                    ? `${purchaseVerdict.horasDeVida.toLocaleString('pt-BR')}h`
+                    : '--'}
+                </strong>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  Saldo Livre Após
+                </span>
+                <strong
+                  className={`font-mono tabular-nums text-sm privacy-val mt-0.5 block ${
+                    purchaseVerdict.saldoLivreApos < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {fmtBRL(purchaseVerdict.saldoLivreApos)}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          <p
+            aria-live="polite"
+            className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-lg px-3 py-2.5 privacy-val"
+          >
+            {purchaseVerdict.recomendacao}
+          </p>
+        </section>
+      </div>
+
+      {/* RESUMO: ÚLTIMAS MOVIMENTAÇÕES DO EXTRATO */}
+      {ultimasMovimentacoes.length > 0 && (
+        <section
+          aria-labelledby="recent-ledger-heading"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400">
+                <History className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Extrato Recente</span>
+              </div>
+              <h2
+                id="recent-ledger-heading"
+                className="text-base font-bold text-slate-900 dark:text-white mt-0.5"
+              >
+                Últimas Movimentações do Extrato
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('bancos')}
+              className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <span>Abrir Extrato em Bancos</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+            {ultimasMovimentacoes.map((entry) => {
+              const isIn = entry.direcao === 'entrada';
+              const isOut = entry.direcao === 'saida';
+              return (
+                <div
+                  key={entry.id}
+                  className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        isIn
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
+                          : isOut
+                          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                          : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-400'
+                      }`}
+                    >
+                      {isIn ? (
+                        <ArrowDownLeft className="w-4 h-4" aria-hidden="true" />
+                      ) : isOut ? (
+                        <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-white truncate">
+                        {entry.descricao}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {formatLedgerShortDate(entry.timestamp)}
+                        {entry.contaNome ? ` · ${entry.contaNome}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono tabular-nums font-bold shrink-0 privacy-val ${
+                      isIn
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : isOut
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-sky-700 dark:text-sky-400'
+                    }`}
+                  >
+                    {isIn ? '+' : isOut ? '-' : ''}
+                    {fmtBRL(entry.valor)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* ZONA 2: MATRIZ DE CONCILIAÇÃO REAL (ORIGEM X DESTINO) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
