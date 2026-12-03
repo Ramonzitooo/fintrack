@@ -370,12 +370,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Cabeçalho Semântico do Cockpit */}
+    <div className="space-y-6 xl:grid xl:grid-cols-12 xl:gap-6 xl:space-y-0 xl:[&>*]:col-span-12">
+      {/* Cabeçalho Semântico do Hoje */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Visão Geral
+            Hoje
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
             Saldo disponível, compromissos e objetivos reunidos em{' '}
@@ -383,6 +383,70 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </p>
         </div>
       </div>
+
+      {/* BLOCO PRINCIPAL: DISPONÍVEL APÓS CONTAS PENDENTES */}
+      <section
+        aria-labelledby="available-balance-heading"
+        className={`rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-800/60 dark:bg-emerald-950/25 sm:p-6 ${
+          !showOnboardingChecklist && !hasCriticalDueExpenses ? 'xl:col-span-7!' : ''
+        }`}
+      >
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h2
+                id="available-balance-heading"
+                className="text-sm font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Disponível após contas pendentes
+              </h2>
+              <span
+                className={`rounded-md px-2 py-1 text-xs font-semibold ${
+                  isZeroState
+                    ? 'text-slate-600 dark:text-slate-300'
+                    : saldoLivre < 0
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : saldoLivre < 300
+                    ? 'text-amber-800 dark:text-amber-300'
+                    : 'text-emerald-800 dark:text-emerald-300'
+                }`}
+              >
+                {isZeroState
+                  ? 'Aguardando dados'
+                  : saldoLivre < 0
+                  ? 'Caixa Negativo'
+                  : saldoLivre < 300
+                  ? 'Caixa Apertado'
+                  : 'Caixa Saudável'}
+              </span>
+            </div>
+            <div
+              id="kpiSaldoLivre"
+              className={`mt-2 font-mono tabular-nums text-4xl font-extrabold tracking-tight privacy-val sm:text-5xl ${
+                isZeroState
+                  ? 'text-slate-900 dark:text-white'
+                  : saldoLivre < 0
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {fmtBRL(saldoLivre)}
+            </div>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              Total em bancos menos contas pendentes deste mês.
+            </p>
+          </div>
+          {saldoLivre < 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('caixinhas')}
+              className="inline-flex min-h-[48px] w-full shrink-0 cursor-pointer items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 dark:text-rose-300 dark:hover:bg-rose-950/30 sm:w-auto"
+            >
+              Resgatar da Reserva
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* ONBOARDING CHECKLIST INTERATIVO DE 3 PASSOS (PRIMEIRO ACESSO) */}
       {showOnboardingChecklist && (
@@ -402,7 +466,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 id="onboarding-checklist-heading"
                 className="text-base font-bold text-slate-900 dark:text-white"
               >
-                Prepare seu Cockpit Financeiro em 3 passos rápidos
+                Resumo do seu dinheiro
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
                 Preencha os pilares abaixo para calcular com precisão sua Diária Segura, o Saldo Livre Real e o orçamento 50/30/20 — 100% salvo localmente no seu dispositivo.
@@ -611,150 +675,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </section>
       )}
 
-      {/* ZONA 1: COCKPIT EXECUTIVO (4 NÚMEROS VITAIS) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Saldo Livre Real */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
-              <span className="font-semibold">Saldo Livre Real</span>
-              <span
-                className={`font-medium ${
-                  isZeroState
-                    ? 'text-slate-500 dark:text-slate-400'
-                    : saldoLivre < 0
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : saldoLivre < 300
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-emerald-700 dark:text-emerald-400'
-                }`}
-              >
-                {isZeroState
-                  ? 'Aguardando dados'
-                  : saldoLivre < 0
-                  ? 'Caixa Negativo'
-                  : saldoLivre < 300
-                  ? 'Caixa Apertado'
-                  : 'Caixa Saudável'}
-              </span>
-            </div>
-            <div
-              id="kpiSaldoLivre"
-              className={`mt-2 font-mono tabular-nums text-2xl font-bold tracking-tight privacy-val ${
-                isZeroState
-                  ? 'text-slate-900 dark:text-white'
-                  : saldoLivre < 0
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-emerald-700 dark:text-emerald-400'
-              }`}
-            >
-              {fmtBRL(saldoLivre)}
-            </div>
-          </div>
-          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
-            <span>Bancos menos contas pendentes</span>
-            {saldoLivre < 0 && (
-              <button
-                type="button"
-                onClick={() => onNavigate('caixinhas')}
-                className="min-h-[44px] px-2.5 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center cursor-pointer shrink-0"
-              >
-                Resgatar da Reserva
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Card 2: Patrimônio Líquido */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
-              <span className="font-semibold">Patrimônio Líquido</span>
-              <span>Ativos - Passivos</span>
-            </div>
-            <div
-              id="kpiPatrimonioLiquido"
-              className="mt-2 font-mono tabular-nums text-2xl font-bold tracking-tight text-slate-900 dark:text-white privacy-val"
-            >
-              {fmtBRL(patrimonioLiquido)}
-            </div>
-          </div>
-          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
-            Contas ({fmtBRL(totalBancos)}) + Caixinhas ({fmtBRL(totalCaixinhas)})
-          </div>
-        </div>
-
-        {/* Card 3: Taxa de Poupança */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
-              <span className="font-semibold">Taxa de Poupança</span>
-              <span>Alvo ≥ 20%</span>
-            </div>
-            <div
-              id="kpiSavingsRate"
-              className="mt-2 font-mono tabular-nums text-2xl font-bold tracking-tight text-sky-700 dark:text-sky-400"
-            >
-              {budget503020.investmentsPct}%
-            </div>
-            <div
-              className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2"
-              role="progressbar"
-              aria-label="Taxa de Poupança"
-              aria-valuenow={clampPct(Math.round(budget503020.investmentsPct))}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className="h-full bg-sky-600 dark:bg-sky-400 rounded-full transition-all duration-300"
-                style={{ width: `${clampPct(budget503020.investmentsPct)}%` }}
-              />
-            </div>
-          </div>
-          <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
-            {fmtBRL(totalAportesPlanejados)} de {fmtBRL(rendaTotalMes)} líquidos
-          </div>
-        </div>
-
-        {/* Card 4: Cobertura de Segurança (Runway) */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
-              <span className="font-semibold">Autonomia da Reserva</span>
-              <span>Alvo: 6 meses</span>
-            </div>
-            <div
-              id="kpiMesesCobertura"
-              className="mt-2 font-mono tabular-nums text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
-            >
-              {mesesCobertura} meses
-            </div>
-            <div
-              className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2"
-              role="progressbar"
-              aria-label="Autonomia da Reserva de Emergência"
-              aria-valuenow={pctCoberturaProg}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className="h-full bg-emerald-600 dark:bg-emerald-400 rounded-full transition-all duration-300"
-                style={{ width: `${pctCoberturaProg}%` }}
-              />
-            </div>
-          </div>
-          <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
-            Reserva ({fmtBRL(saldoEmergencia)}) ÷ Custo ({fmtBRL(baseCustoMensal)})
-          </div>
-        </div>
-      </div>
-
-      {/* HERO CARD: DIÁRIA SEGURA DE GASTOS (FOCAL ANCHOR) */}
-      <div className="bg-emerald-950 text-white rounded-2xl p-6 border border-emerald-800/60">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+      {/* CONTEXTO DE RITMO: DIÁRIA SEGURA ATÉ O PRÓXIMO SALÁRIO */}
+      <section
+        aria-labelledby="safe-daily-heading"
+        className={`bg-emerald-950 text-white rounded-2xl p-6 border border-emerald-800/60 ${
+          !showOnboardingChecklist && !hasCriticalDueExpenses ? 'xl:col-span-5!' : ''
+        }`}
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 xl:flex-col xl:items-start">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-300">
-              <span>Orçamento Diário Seguro até o Próximo Salário</span>
+              <h2 id="safe-daily-heading">Orçamento Diário Seguro até o Próximo Salário</h2>
               <span aria-hidden="true">·</span>
               <span>
                 {isZeroState
@@ -799,14 +730,100 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <button
               type="button"
               onClick={onOpenPaydayModal}
-              className="min-h-[44px] px-4 py-2.5 rounded-lg bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 border border-emerald-700/70 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[48px] px-4 py-2.5 rounded-lg bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 border border-emerald-700/70 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Ajustar Data do Salário</span>
             </button>
           </div>
         </div>
-      </div>
+      </section>
+
+      {/* INDICADORES FINANCEIROS SECUNDÁRIOS */}
+      <section
+        aria-label="Indicadores financeiros"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+      >
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <span className="font-semibold">Patrimônio Líquido</span>
+              <span>Ativos - Passivos</span>
+            </div>
+            <div
+              id="kpiPatrimonioLiquido"
+              className="mt-2 font-mono tabular-nums text-2xl font-bold tracking-tight text-slate-900 dark:text-white privacy-val"
+            >
+              {fmtBRL(patrimonioLiquido)}
+            </div>
+          </div>
+          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
+            Contas ({fmtBRL(totalBancos)}) + Caixinhas ({fmtBRL(totalCaixinhas)})
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <span className="font-semibold">Taxa de Poupança</span>
+              <span>Alvo ≥ 20%</span>
+            </div>
+            <div
+              id="kpiSavingsRate"
+              className="mt-2 font-mono tabular-nums text-2xl font-bold tracking-tight text-sky-700 dark:text-sky-400"
+            >
+              {budget503020.investmentsPct}%
+            </div>
+            <div
+              className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2"
+              role="progressbar"
+              aria-label="Taxa de Poupança"
+              aria-valuenow={clampPct(Math.round(budget503020.investmentsPct))}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="h-full bg-sky-600 dark:bg-sky-400 rounded-full transition-all duration-300"
+                style={{ width: `${clampPct(budget503020.investmentsPct)}%` }}
+              />
+            </div>
+          </div>
+          <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
+            {fmtBRL(totalAportesPlanejados)} de {fmtBRL(rendaTotalMes)} líquidos
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <span className="font-semibold">Autonomia da Reserva</span>
+              <span>Alvo: 6 meses</span>
+            </div>
+            <div
+              id="kpiMesesCobertura"
+              className="mt-2 font-mono tabular-nums text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+            >
+              {mesesCobertura} meses
+            </div>
+            <div
+              className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2"
+              role="progressbar"
+              aria-label="Autonomia da Reserva de Emergência"
+              aria-valuenow={pctCoberturaProg}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="h-full bg-emerald-600 dark:bg-emerald-400 rounded-full transition-all duration-300"
+                style={{ width: `${pctCoberturaProg}%` }}
+              />
+            </div>
+          </div>
+          <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
+            Reserva ({fmtBRL(saldoEmergencia)}) ÷ Custo ({fmtBRL(baseCustoMensal)})
+          </div>
+        </div>
+      </section>
 
       {/* ZONA 1.5: ASSISTENTE DE BOLSO (BOLSO RÁPIDO 1-TOQUE & POSSO COMPRAR ISSO HOJE?) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1037,9 +1054,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       {ultimasMovimentacoes.length > 0 && (
         <section
           aria-labelledby="recent-ledger-heading"
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 xl:col-span-5!"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 xl:flex-col xl:items-start">
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400">
                 <History className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1119,12 +1136,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       )}
 
       {/* ZONA 2: MATRIZ DE CONCILIAÇÃO REAL (ORIGEM X DESTINO) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5 ${
+        ultimasMovimentacoes.length > 0 ? 'xl:col-span-7!' : ''
+      }`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 xl:flex-col xl:items-start">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Matriz de Conciliação Patrimonial: Onde está cada real
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Cruza o dinheiro custodiado nas contas e corretoras com o que já está carimbado para metas e contas a vencer.
             </p>
@@ -1197,9 +1216,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         {/* Grid Origem vs Destino */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
           <div>
-            <h4 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
+            <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
               Custódia Física (Contas Bancárias)
-            </h4>
+            </h3>
             {state.bancos.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-3">
                 <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -1244,9 +1263,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
 
           <div>
-            <h4 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
+            <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
               Destinação Carimbada (Objetivos & Compromissos)
-            </h4>
+            </h3>
             <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-b border-slate-100 dark:border-slate-800">
               {state.caixinhas.map((cx) => (
                 <div key={cx.id} className="py-2.5 flex items-center justify-between text-xs">
@@ -1286,12 +1305,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3
+            <h2
               id="category-donut-heading"
               className="text-base font-bold text-slate-900 dark:text-white"
             >
               Distribuição de Gastos por Categoria
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Participação exata de cada categoria nas despesas registradas em{' '}
               {formatMonthYear(comp)}.
@@ -1315,9 +1334,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <PieChart className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1 max-w-md">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
                 Nenhuma despesa registrada em {formatMonthYear(comp)}
-              </h4>
+              </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 Cadastre suas contas fixas ou gastos variáveis do mês para enxergar para onde seu dinheiro está indo por categoria.
               </p>
@@ -1439,9 +1458,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Suas Caixinhas & Previsão Temporal com Juros Compostos
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Projeção exata combinando seus aportes mensais + capitalização composta líquida do CDI.
             </p>
@@ -1462,9 +1481,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <PiggyBank className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1 max-w-md">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
                 Nenhuma caixinha ou meta configurada
-              </h4>
+              </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 Crie sua Reserva de Emergência ou plano FIRE para simular em quantos meses os juros compostos do CDI antecipam seus objetivos.
               </p>
@@ -1519,9 +1538,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                           {cx.nome}
-                        </h4>
+                        </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                           Aporte:{' '}
                           <span className="font-mono tabular-nums privacy-val">
@@ -1586,11 +1605,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       </div>
 
       {/* ZONA 4: TERMÔMETRO DO CICLO MENSAL (REGRA 50 / 30 / 20 REAL) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 xl:col-span-7!">
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
             Termômetro do Ciclo Mensal (Metodologia 50 / 30 / 20 Real)
-          </h3>
+          </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
             Classifica automaticamente suas despesas em <strong>Essenciais (alvo ≤ 50%)</strong>,{' '}
             <strong>Estilo de Vida (alvo ≤ 30%)</strong> e{' '}
@@ -1598,7 +1617,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-2 gap-4">
           <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
             <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
               1. Necessidades Essenciais
@@ -1705,11 +1724,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       </div>
 
       {/* ZONA 5: RADAR DO DIA (MELHOR CARTÃO & BÚSSOLA FIRE UNIFICADA) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 xl:col-span-5!">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold">Melhor Cartão para Compras Hoje</span>
+            <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <h2 className="font-semibold">Melhor Cartão para Compras Hoje</h2>
               <span>{melhorStatus}</span>
             </div>
             <div className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
@@ -1735,8 +1754,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold">Bússola de Independência Financeira (FIRE)</span>
+            <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <h2 className="font-semibold">Bússola de Independência Financeira (FIRE)</h2>
               <span className="tabular-nums">SWR {state.configuracoes.swrAnualPct}% a.a.</span>
             </div>
             <div className="mt-2 font-mono tabular-nums text-lg font-bold text-slate-900 dark:text-white">
@@ -1773,9 +1792,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       {saldoSemRendimento > 300 && (
         <div className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h4 className="text-xs font-bold text-amber-900 dark:text-amber-300">
+            <h3 className="text-xs font-bold text-amber-900 dark:text-amber-300">
               Custo de Oportunidade Detectado: Dinheiro Parado a 0% do CDI
-            </h4>
+            </h3>
             <p className="text-xs text-amber-800 dark:text-amber-200/80 leading-relaxed">
               Você possui{' '}
               <strong className="font-mono tabular-nums privacy-val">

@@ -325,6 +325,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const shouldReduceMotion = useReducedMotion();
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const previousFocusIdRef = useRef<string | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -347,7 +348,13 @@ export const AppModals: React.FC<AppModalsProps> = ({
 
   useEffect(() => {
     if (activeModal) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      const activeElement = document.activeElement as HTMLElement | null;
+      previousFocusRef.current = activeElement;
+      previousFocusIdRef.current =
+        activeElement?.id ||
+        (activeModal === 'newExpense' && (!activeElement || activeElement === document.body)
+          ? 'fintrack-new-expense-fab'
+          : null);
       setDragOffsetY(0);
       setIsDragging(false);
 
@@ -362,9 +369,18 @@ export const AppModals: React.FC<AppModalsProps> = ({
         firstFocusable?.focus();
       }, 20);
       return () => clearTimeout(timer);
-    } else if (previousFocusRef.current) {
-      previousFocusRef.current.focus?.();
+    } else if (previousFocusRef.current || previousFocusIdRef.current) {
+      const previousFocus = previousFocusRef.current;
+      const returnFocusId = previousFocusIdRef.current;
+      const returnTarget =
+        previousFocus?.isConnected && previousFocus !== document.body
+          ? previousFocus
+          : returnFocusId
+            ? document.getElementById(returnFocusId)
+            : null;
+      returnTarget?.focus();
       previousFocusRef.current = null;
+      previousFocusIdRef.current = null;
     }
   }, [activeModal]);
 
@@ -595,7 +611,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
   const quickActionsCatalog = [
     {
       id: 'nav-overview',
-      label: 'Ir para Visão Geral (Cockpit)',
+      label: 'Ir para Hoje',
       group: 'Navegação',
       keywords: 'visao geral inicio painel cockpit diaria segura orcamento 50 30 20',
       icon: LayoutDashboard,
@@ -895,7 +911,11 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   ? { duration: 0.12 }
                   : { type: 'spring', bounce: 0, duration: 0.32 }
             }
-            className="apple-glass-sheet rounded-2xl w-full max-w-lg px-6 pb-6 pt-3 max-h-[90vh] overflow-y-auto space-y-4"
+            className={
+              activeModal === 'newExpense'
+                ? 'apple-glass-sheet rounded-2xl w-full max-w-lg max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] flex flex-col overflow-hidden px-6 pt-3'
+                : 'apple-glass-sheet rounded-2xl w-full max-w-lg px-6 pb-6 pt-3 max-h-[90vh] overflow-y-auto space-y-4'
+            }
           >
             {/* Apple WWDC §2 / §6: 1:1 Tactile Drag Handle with Momentum Projection & Rubber-banding */}
             <div
@@ -904,7 +924,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
               onPointerMove={handleSheetPointerMove}
               onPointerUp={handleSheetPointerUp}
               onPointerCancel={handleSheetPointerUp}
-              className="w-full py-2 -mt-1 flex justify-center cursor-grab active:cursor-grabbing select-none touch-none"
+              className="w-full py-2 -mt-1 flex shrink-0 justify-center cursor-grab active:cursor-grabbing select-none touch-none"
             >
               <div className="w-10 h-1.5 rounded-full bg-slate-300/90 dark:bg-slate-700/90" />
             </div>
@@ -1858,16 +1878,17 @@ export const AppModals: React.FC<AppModalsProps> = ({
               setExpParcelas('1');
               onClose();
             }}
-            className="space-y-4"
+            className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex shrink-0 items-center justify-between pb-4">
               <h3 id="fintrack-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
                 Registrar Gasto em {formatMonthYear(state.competenciaAtual)}
               </h3>
-              <button type="button" onClick={onClose} aria-label="Fechar janela" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+              <button type="button" onClick={onClose} aria-label="Fechar janela" className="min-h-[44px] min-w-[44px] inline-flex shrink-0 items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-4">
             <div>
               <label htmlFor="exp-desc" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                 Descrição do Gasto
@@ -2012,18 +2033,22 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </div>
               )}
             </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div
+              className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200/80 pt-3 dark:border-slate-800 min-[375px]:flex-row min-[375px]:justify-end"
+              style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
+            >
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[48px] w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer min-[375px]:w-auto"
               >
                 Cancelar Lançamento
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                className="min-h-[48px] w-full px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer min-[375px]:w-auto"
               >
                 Registrar Gasto
               </button>
@@ -2042,7 +2067,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
             className="space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 id="fintrack-modal-title" className="text-base font-bold text-slate-900 dark:text-white">Confirmar Quitação de Conta</h3>
+              <h3 id="fintrack-modal-title" className="text-base font-bold text-slate-900 dark:text-white">Marcar conta como paga</h3>
               <button type="button" onClick={onClose} aria-label="Fechar janela" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>

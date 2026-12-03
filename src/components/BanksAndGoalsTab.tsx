@@ -160,9 +160,9 @@ export const BanksTab: React.FC<BanksViewProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
               Contas Bancárias & Custódia de Liquidez
-            </h2>
+            </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Acompanhe quanto tem em cada instituição, o rendimento composto líquido de IR e transfira saldos via Pix.
             </p>
@@ -865,9 +865,9 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
               <span aria-hidden="true">·</span>
               <span>Custódia: {cxFire?.instituicao || 'Tesouro IPCA+ / Corretora'}</span>
             </div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
               {cxFire ? cxFire.nome : 'Independência Financeira & Aposentadoria (FIRE)'}
-            </h2>
+            </h1>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">

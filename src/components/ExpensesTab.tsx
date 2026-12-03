@@ -70,7 +70,7 @@ const DUE_STATUS_BADGES: Record<
       'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
   },
   paga: {
-    label: 'Quitada',
+    label: 'Paga',
     className:
       'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
   },
@@ -88,8 +88,17 @@ const QUICK_EXPENSE_CHIPS: ReadonlyArray<{
   { label: 'Mercado R$ 100', descricao: 'Mercado', valor: 100, categoria: 'Alimentação' },
 ];
 
+export type ExpenseStatusFilter = 'all' | 'pending' | 'overdue' | 'paid';
+export type ExpenseCategoryFilter = 'all' | ExpenseItem['categoria'];
+
 interface ExpensesTabProps {
   state: AppState;
+  statusFilter: ExpenseStatusFilter;
+  setStatusFilter: React.Dispatch<React.SetStateAction<ExpenseStatusFilter>>;
+  categoryFilter: ExpenseCategoryFilter;
+  setCategoryFilter: React.Dispatch<React.SetStateAction<ExpenseCategoryFilter>>;
+  searchQuery: string;
+  setSearchQuery: React.Dispatch<React.SetStateAction<string>>;
   onChangeMonth: (delta: number) => void;
   onGoToCurrentMonth: () => void;
   onOpenNewExpenseModal: () => void;
@@ -127,6 +136,12 @@ interface ExpensesTabProps {
 
 export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   state,
+  statusFilter,
+  setStatusFilter,
+  categoryFilter,
+  setCategoryFilter,
+  searchQuery,
+  setSearchQuery,
   onChangeMonth,
   onGoToCurrentMonth,
   onOpenNewExpenseModal,
@@ -147,9 +162,6 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   onDeleteExtraIncome,
   onQuickPocketExpense,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'overdue' | 'paid'>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseItem['categoria']>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
   const [debtStrategy, setDebtStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
   const [extraDebtBudget, setExtraDebtBudget] = useState<number>(200);
   const [newDebtName, setNewDebtName] = useState('');
@@ -326,9 +338,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
         {/* Header & Actions */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
               Despesas do Mês & Envelopes de Rotina
-            </h2>
+            </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Contas fixas são clonadas automaticamente a cada virada de mês. Dê baixa com 1 clique conforme pagar.
             </p>
@@ -340,7 +352,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Settings className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Configurar Molde Fixo</span>
+              <span>Definir contas recorrentes</span>
             </button>
             <button
               type="button"
@@ -468,7 +480,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Fatiador de Envelopes de Rotina (Conectado aos Gastos Reais do Mês)
+                Limites por categoria
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Cruza automaticamente seus tetos mensais de Supermercado, Lazer e Transporte com o que já foi lançado neste mês.
@@ -795,7 +807,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Estornar Baixa</span>
+                            <span>Desfazer pagamento</span>
                           </button>
                         ) : (
                           <button
@@ -804,7 +816,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Quitar Conta</span>
+                            <span>Marcar como paga</span>
                           </button>
                         )}
                         <button

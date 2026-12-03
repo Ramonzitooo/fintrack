@@ -65,8 +65,21 @@ import {
 import { OverviewTab } from './components/OverviewTab';
 import { BanksTab, GoalsTab } from './components/BanksAndGoalsTab';
 import { PayrollTab, CardsTab } from './components/PayrollAndCardsTab';
-import { ExpensesTab } from './components/ExpensesTab';
+import {
+  ExpensesTab,
+  type ExpenseCategoryFilter,
+  type ExpenseStatusFilter,
+} from './components/ExpensesTab';
 import { ActiveModalType, AppModals, QuickEditConfig } from './components/AppModals';
+import { MobilePrimaryNav } from './components/MobilePrimaryNav';
+import { MoreTab } from './components/MoreTab';
+import {
+  DEFAULT_TAB_BY_DESTINATION,
+  getMobileDestination,
+  resolveMobileTab,
+  type AppTab,
+  type MobileDestination,
+} from './utils/navigation';
 
 const AuditDiagnosticView = lazy(() =>
   import('./components/AuditDiagnosticView').then((m) => ({ default: m.AuditDiagnosticView }))
@@ -85,6 +98,13 @@ import {
   Lock,
   Shield,
   Scale,
+  House,
+  Landmark,
+  PiggyBank,
+  Wallet,
+  CreditCard as CreditCardIcon,
+  ReceiptText,
+  type LucideIcon,
 } from 'lucide-react';
 
 const genId = (prefix: string) =>
@@ -120,6 +140,12 @@ export default function App() {
     initialLoad.status === 'corrupt' ? 'corrupt' : null
   );
   const [activeTab, setActiveTab] = useState<string>('visao-geral');
+  const [lastMobileTabs, setLastMobileTabs] = useState<Record<MobileDestination, AppTab>>(() => ({
+    ...DEFAULT_TAB_BY_DESTINATION,
+  }));
+  const [expenseStatusFilter, setExpenseStatusFilter] = useState<ExpenseStatusFilter>('all');
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<ExpenseCategoryFilter>('all');
+  const [expenseSearchQuery, setExpenseSearchQuery] = useState('');
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [quickEditConfig, setQuickEditConfig] = useState<QuickEditConfig | null>(null);
@@ -158,6 +184,15 @@ export default function App() {
   useEffect(() => {
     latestStateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    const destination = getMobileDestination(activeTab);
+    if (!destination) return;
+    const tab = activeTab as AppTab;
+    setLastMobileTabs((current) =>
+      current[destination] === tab ? current : { ...current, [destination]: tab }
+    );
+  }, [activeTab]);
 
   useEffect(() => {
     vaultActiveRef.current = vaultActive;
@@ -1764,24 +1799,31 @@ export default function App() {
   };
 
   const navItems = [
-    { id: 'visao-geral', label: 'Visão Geral' },
-    { id: 'bancos', label: 'Bancos & Saldos' },
-    { id: 'caixinhas', label: 'Caixinhas & FIRE' },
-    { id: 'contracheque', label: 'Contracheque' },
-    { id: 'cartoes', label: 'Cartões' },
-    { id: 'despesas', label: 'Despesas' },
-    { id: 'impostos', label: 'Impostos (RTC)' },
-  ];
+    { id: 'visao-geral', label: 'Hoje', icon: House },
+    { id: 'bancos', label: 'Bancos & Saldos', icon: Landmark },
+    { id: 'caixinhas', label: 'Caixinhas & FIRE', icon: PiggyBank },
+    { id: 'contracheque', label: 'Contracheque', icon: Wallet },
+    { id: 'cartoes', label: 'Cartões', icon: CreditCardIcon },
+    { id: 'despesas', label: 'Despesas', icon: ReceiptText },
+    { id: 'impostos', label: 'Impostos (RTC)', icon: Scale },
+  ] satisfies ReadonlyArray<{ id: AppTab; label: string; icon: LucideIcon }>;
+
+  const handleMobileDestinationSelect = (destination: MobileDestination) => {
+    setActiveTab(resolveMobileTab(destination, activeTab, lastMobileTabs));
+  };
 
   const handleTabKeyDown = (
     e: React.KeyboardEvent,
     idx: number,
-    refs: React.MutableRefObject<(HTMLButtonElement | null)[]>
+    refs: React.MutableRefObject<(HTMLButtonElement | null)[]>,
+    orientation: 'horizontal' | 'vertical' = 'horizontal'
   ) => {
+    const nextKey = orientation === 'vertical' ? 'ArrowDown' : 'ArrowRight';
+    const previousKey = orientation === 'vertical' ? 'ArrowUp' : 'ArrowLeft';
     let targetIdx = idx;
-    if (e.key === 'ArrowRight') {
+    if (e.key === nextKey) {
       targetIdx = (idx + 1) % navItems.length;
-    } else if (e.key === 'ArrowLeft') {
+    } else if (e.key === previousKey) {
       targetIdx = (idx - 1 + navItems.length) % navItems.length;
     } else if (e.key === 'Home') {
       targetIdx = 0;
@@ -1878,37 +1920,36 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col xl:pl-60">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-emerald-700 focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
       >
         Pular para o conteúdo principal
       </a>
-      {/* TOP BAR CONTRACT: 3 ZONES (Brand — Primary Nav Links — 1 Primary Action) */}
-      <header className="sticky top-0 z-30 apple-glass-header">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 md:gap-8">
-          {/* Zone 1: Single text wordmark */}
+      {/* Em telas largas, o mesmo chrome vira um rail vertical fora do fluxo do conteúdo. */}
+      <header className="sticky top-0 z-30 apple-glass-header xl:fixed xl:inset-y-0 xl:left-0 xl:w-60 xl:overflow-y-auto xl:border-r xl:border-slate-200/80 xl:dark:border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 md:gap-8 xl:h-full xl:min-h-[640px] xl:max-w-none xl:flex-col xl:items-stretch xl:justify-start xl:gap-6 xl:px-5 xl:py-6">
           <a
             href="#visao-geral"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab('visao-geral');
             }}
-            className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 rounded-lg xl:px-3 xl:py-2"
           >
             FinTrack
           </a>
 
-          {/* Zone 2: Primary Navigation Links (Desktop) */}
           <nav
             role="tablist"
             aria-label="Navegação principal"
-            aria-orientation="horizontal"
-            className="hidden xl:flex items-center gap-4 2xl:gap-5 py-1"
+            aria-orientation="vertical"
+            className="hidden xl:flex xl:w-full xl:flex-col xl:items-stretch xl:gap-1 xl:py-2"
           >
             {navItems.map((item, idx) => {
               const active = activeTab === item.id;
+              const ItemIcon = item.icon;
               return (
                 <button
                   key={item.id}
@@ -1921,26 +1962,27 @@ export default function App() {
                   aria-controls={`tabpanel-${item.id}`}
                   tabIndex={active ? 0 : -1}
                   onClick={() => setActiveTab(item.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx, desktopTabRefs)}
-                  className={`relative min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  onKeyDown={(e) => handleTabKeyDown(e, idx, desktopTabRefs, 'vertical')}
+                  className={`relative isolate min-h-[48px] w-full inline-flex items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    idx === 1 || idx === 4 || idx === 6 ? 'mt-3' : ''
+                  } ${
                     active
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'text-emerald-800 dark:text-emerald-300'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  {item.id === 'impostos' && (
-                    <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  )}
-                  <span>{item.label}</span>
+                  <ItemIcon className="relative z-10 w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                  <span className="relative z-10">{item.label}</span>
                   {active && (
                     <motion.span
                       layoutId="desktop-tab-indicator"
+                      aria-hidden="true"
                       transition={
                         shouldReduceMotion
-                          ? { duration: 0.1 }
-                          : { type: 'spring', bounce: 0, duration: 0.35 }
+                          ? { duration: 0 }
+                          : { type: 'spring', bounce: 0, duration: 0.24 }
                       }
-                      className="absolute inset-x-0 bottom-1 h-0.5 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-emerald-100/90 dark:bg-emerald-950/70 -z-10"
                     />
                   )}
                 </button>
@@ -1948,13 +1990,12 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: 1 Primary Action */}
-          <div className="shrink-0">
+          <div className="shrink-0 xl:mt-auto xl:pt-6">
             <button
               onClick={() => setActiveModal('newExpense')}
-              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer xl:w-full xl:justify-center"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Registrar Gasto</span>
             </button>
           </div>
@@ -1962,7 +2003,10 @@ export default function App() {
       </header>
 
       {/* MAIN WORKSPACE VIEWPORT */}
-      <main id="main-content" className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 pt-6 pb-28 sm:px-6 md:space-y-3 md:py-6 xl:space-y-6 xl:px-8 xl:py-8"
+      >
         {storageWarning && (
           <div
             role="alert"
@@ -1987,7 +2031,7 @@ export default function App() {
           role="tablist"
           aria-label="Seções do aplicativo"
           aria-orientation="horizontal"
-          className="mobile-tabs-scroll flex xl:hidden items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1"
+          className="mobile-tabs-scroll hidden items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 md:flex xl:hidden"
         >
           {navItems.map((item, idx) => {
             const active = activeTab === item.id;
@@ -2031,14 +2075,14 @@ export default function App() {
         </div>
 
         {/* Contextual Workspace Toolbar */}
-        <div className="flex flex-col gap-3 pb-3 border-b border-slate-200/80 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex flex-col gap-3 pb-3 border-b border-slate-200/80 dark:border-slate-800 md:border-b-0 md:pb-0 lg:flex-row lg:items-center lg:justify-between xl:gap-6">
+          <div className="flex items-center gap-3 flex-wrap lg:flex-nowrap">
             <button
               id="tab-diagnostico"
               type="button"
               aria-pressed={activeTab === 'diagnostico'}
               onClick={() => setActiveTab(activeTab === 'diagnostico' ? 'visao-geral' : 'diagnostico')}
-              className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] px-3 py-2 rounded-lg text-xs font-semibold hidden md:inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'diagnostico'
                   ? 'bg-emerald-700 text-white'
                   : 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 border border-slate-200 dark:border-slate-800 hover:bg-emerald-50/50'
@@ -2050,19 +2094,22 @@ export default function App() {
                 }`}
                 aria-hidden="true"
               />
-              <span>
+              <span className="xl:hidden">
+                {activeTab === 'diagnostico' ? 'Voltar ao Hoje' : 'Diagnóstico'}
+              </span>
+              <span className="hidden xl:inline">
                 {activeTab === 'diagnostico'
                   ? 'Voltar ao Painel Financeiro'
                   : 'Diagnóstico & Auditoria do App'}
               </span>
             </button>
 
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
               Competência: <strong className="text-slate-800 dark:text-slate-200">{formatMonthYear(state.competenciaAtual)}</strong>
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden flex-wrap items-center gap-2 md:flex lg:flex-nowrap">
             <button
               type="button"
               onClick={() => setActiveModal('cmdk')}
@@ -2123,11 +2170,44 @@ export default function App() {
           </div>
         </div>
 
+        {(activeTab === 'despesas' || activeTab === 'cartoes') && (
+          <nav
+            aria-label="Navegação de Gastos"
+            className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-900 md:hidden"
+          >
+            {([
+              { id: 'despesas', label: 'Despesas' },
+              { id: 'cartoes', label: 'Cartões' },
+            ] as const).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={activeTab === item.id ? 'page' : undefined}
+                onClick={() => setActiveTab(item.id)}
+                className={`min-h-[48px] cursor-pointer rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                  activeTab === item.id
+                    ? 'bg-white text-emerald-800 shadow-sm dark:bg-slate-800 dark:text-emerald-300'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        )}
+
         <motion.div
           key={activeTab}
           role="tabpanel"
           id={`tabpanel-${activeTab}`}
-          aria-labelledby={activeTab === 'diagnostico' ? 'tab-diagnostico' : `tab-${activeTab}`}
+          aria-labelledby={
+            activeTab === 'diagnostico'
+              ? 'tab-diagnostico'
+              : activeTab === 'mais'
+                ? undefined
+                : `tab-${activeTab}`
+          }
+          aria-label={activeTab === 'mais' ? 'Mais' : undefined}
           initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={
@@ -2136,6 +2216,20 @@ export default function App() {
               : { type: 'spring', bounce: 0, duration: 0.32 }
           }
         >
+        {activeTab === 'mais' && (
+          <MoreTab
+            privacyMode={privacyMode}
+            darkMode={darkMode}
+            vaultActive={vaultActive}
+            onNavigate={(tab) => setActiveTab(tab)}
+            onOpenQuick={() => setActiveModal('cmdk')}
+            onTogglePrivacy={() => setPrivacyMode((current) => !current)}
+            onToggleTheme={() => setDarkMode((current) => !current)}
+            onOpenVault={() => setActiveModal('vaultSecurity')}
+            onOpenBackup={() => setActiveModal('backup')}
+          />
+        )}
+
         {activeTab === 'diagnostico' && (
           <Suspense
             fallback={
@@ -2314,6 +2408,12 @@ export default function App() {
         {activeTab === 'despesas' && (
           <ExpensesTab
             state={state}
+            statusFilter={expenseStatusFilter}
+            setStatusFilter={setExpenseStatusFilter}
+            categoryFilter={expenseCategoryFilter}
+            setCategoryFilter={setExpenseCategoryFilter}
+            searchQuery={expenseSearchQuery}
+            setSearchQuery={setExpenseSearchQuery}
             onChangeMonth={(delta) => {
               const [yStr, mStr] = state.competenciaAtual.split('-');
               let y = parseInt(yStr, 10);
@@ -2434,6 +2534,8 @@ export default function App() {
         )}
         </motion.div>
       </main>
+
+      <MobilePrimaryNav activeTab={activeTab} onSelect={handleMobileDestinationSelect} />
 
       {/* MODALS */}
       <AppModals
@@ -2622,11 +2724,12 @@ export default function App() {
       {/* BOTÃO FLUTUANTE MOBILE (FAB) — 56x56px ACESSÍVEL COM SAFE AREA */}
       {activeModal === null && !isVaultLocked && (
         <button
+          id="fintrack-new-expense-fab"
           type="button"
           onClick={() => setActiveModal('newExpense')}
           aria-label="Registrar novo gasto"
-          style={{ bottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}
-          className="md:hidden fixed bottom-5 right-5 z-30 w-14 h-14 min-h-[44px] min-w-[44px] rounded-full bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
+          style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom, 0px))' }}
+          className="md:hidden fixed right-5 z-30 w-14 h-14 min-h-[44px] min-w-[44px] rounded-full bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
         >
           <Plus className="w-6 h-6" aria-hidden="true" />
         </button>
@@ -2637,7 +2740,7 @@ export default function App() {
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        className="fixed bottom-5 right-5 z-50 pointer-events-none max-w-md"
+        className="pointer-events-none fixed bottom-[calc(9rem+env(safe-area-inset-bottom,0px))] left-4 right-4 z-50 max-w-md md:bottom-5 md:left-auto md:right-5"
       >
         <AnimatePresence>
           {toast && (

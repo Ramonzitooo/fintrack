@@ -100,9 +100,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
                 Contracheque & Folha de Pagamento
-              </h2>
+              </h1>
               {salarioJaCreditado && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -642,9 +642,9 @@ export const CardsTab: React.FC<CardsTabProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
               Cartões de Crédito, Faturas & Janela de Prazo
-            </h2>
+            </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Controle a fatura aberta, o uso do limite e veja quantos dias exatos você ganha comprando hoje.
             </p>
