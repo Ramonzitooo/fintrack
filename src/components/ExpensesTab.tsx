@@ -23,6 +23,7 @@ import {
   Trash2,
   Search,
   Pencil,
+  DollarSign,
   Zap,
 } from 'lucide-react';
 
@@ -334,40 +335,47 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
+      <div
+        data-testid="expenses-workspace"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:gap-6 xl:space-y-0"
+      >
         {/* Header & Actions */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 xl:col-span-2">
           <div>
-            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
-              Despesas do Mês & Envelopes de Rotina
+            <h1 className="text-lg xl:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Despesas
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Contas fixas são clonadas automaticamente a cada virada de mês. Dê baixa com 1 clique conforme pagar.
+            <p className="text-xs xl:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Acompanhe pagamentos e mantenha os gastos do mês sob controle.
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={onOpenTemplateModal}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Definir contas recorrentes"
+              className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs xl:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Settings className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Definir contas recorrentes</span>
+              <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="xl:hidden">Definir contas recorrentes</span>
+              <span className="hidden xl:inline">Contas recorrentes</span>
             </button>
             <button
               type="button"
               onClick={onOpenNewExpenseModal}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Registrar gasto avulso"
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs xl:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Registrar Gasto Avulso</span>
+              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="xl:hidden">Registrar Gasto Avulso</span>
+              <span className="hidden xl:inline">Nova despesa</span>
             </button>
           </div>
         </div>
 
         {/* Atalhos 1-Toque de Bolso Rápido (quando disponível) */}
         {onQuickPocketExpense && (
-          <div className="flex flex-wrap items-center gap-2 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-800/50 rounded-xl px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-800/50 rounded-xl px-4 py-3 xl:col-span-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 mr-1">
               <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Lançamento 1-Toque:</span>
@@ -397,7 +405,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
         )}
 
         {/* Navegador de Competência */}
-        <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 xl:col-start-1">
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
@@ -436,18 +444,21 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
         </div>
 
         {/* KPIs de Quitação */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Previsto no Mês</span>
-            <div className="mt-1 font-mono tabular-nums text-xl font-bold text-slate-900 dark:text-white privacy-val">
+        <div
+          data-testid="expense-summary"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-4 xl:col-start-1 xl:gap-0 xl:divide-x xl:divide-slate-200 xl:dark:divide-slate-800 xl:border xl:border-slate-200 xl:dark:border-slate-800 xl:rounded-xl"
+        >
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 xl:border-0 xl:rounded-none xl:p-5">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total do mês</span>
+            <div className="mt-1 font-mono tabular-nums text-xl xl:text-2xl font-bold text-slate-900 dark:text-white privacy-val">
               {fmtBRL(totalPrevisto)}
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">{despesasMes.length} lançamentos nesta competência</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{despesasMes.length} despesas neste mês</span>
           </div>
 
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Já Quitado (Pago)</span>
-            <div className="mt-1 font-mono tabular-nums text-xl font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 xl:border-0 xl:rounded-none xl:p-5">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pago</span>
+            <div className="mt-1 font-mono tabular-nums text-xl xl:text-2xl font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
               {fmtBRL(totalPago)}
             </div>
             <div
@@ -463,32 +474,35 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                 style={{ width: `${pctQuitado}%` }}
               />
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">{pctQuitado}% do total pago</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{pctQuitado}% do total</span>
           </div>
 
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Falta Pagar (Pendente)</span>
-            <div className="mt-1 font-mono tabular-nums text-xl font-bold text-rose-600 dark:text-rose-400 privacy-val">
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 xl:border-0 xl:rounded-none xl:p-5">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">A pagar</span>
+            <div className="mt-1 font-mono tabular-nums text-xl xl:text-2xl font-bold text-rose-600 dark:text-rose-400 privacy-val">
               {fmtBRL(totalPendente)}
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">Reservado do Saldo Livre Real</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Valores ainda não pagos</span>
           </div>
         </div>
 
         {/* ENVELOPES SEMANAIS CONECTADOS AOS GASTOS REAIS */}
-        <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <div
+          data-testid="expense-limits"
+          className="border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 xl:col-start-2 xl:row-start-3 xl:row-span-4 xl:self-start xl:bg-slate-50/60 xl:dark:bg-slate-800/20"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              <h2 className="text-sm xl:text-base font-bold text-slate-900 dark:text-white">
                 Limites por categoria
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Cruza automaticamente seus tetos mensais de Supermercado, Lazer e Transporte com o que já foi lançado neste mês.
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Compare o limite mensal com os gastos já lançados.
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-1 gap-4">
             {[
               {
                 key: 'supermercado' as const,
@@ -610,7 +624,10 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
         </div>
 
         {/* Barra de Filtro, Categoria e Busca */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+        <div
+          data-testid="expense-filters"
+          className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 xl:col-start-1 xl:min-w-0 xl:flex-col xl:items-stretch 2xl:flex-row 2xl:items-end"
+        >
           <div
             className="flex flex-wrap items-center gap-1.5"
             role="group"
@@ -640,7 +657,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
             ))}
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 flex-1 lg:max-w-lg">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 flex-1 lg:max-w-lg xl:min-w-0 xl:max-w-none 2xl:max-w-lg">
             <div className="flex-1">
               <label
                 htmlFor="exp-search"
@@ -692,12 +709,12 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
 
         {/* Lista de Despesas */}
         {despesasMes.length === 0 ? (
-          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-3 xl:col-start-1">
+            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">
               Nenhuma despesa cadastrada em {formatMonthYear(comp)}
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-              Importe automaticamente suas contas recorrentes do molde fixo ou registre um gasto avulso para acompanhar vencimentos e seu Saldo Livre Real.
+              Importe suas contas recorrentes ou registre uma despesa para acompanhar vencimentos e pagamentos.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
@@ -705,24 +722,24 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                 onClick={onSyncTemplateToMonth}
                 className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer transition-colors"
               >
-                Importar Contas do Molde
+                Importar contas recorrentes
               </button>
               <button
                 type="button"
                 onClick={onOpenNewExpenseModal}
                 className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
               >
-                Registrar Gasto Avulso
+                Nova despesa
               </button>
             </div>
           </div>
         ) : filteredExpenses.length === 0 ? (
-          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-3 xl:col-start-1">
+            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">
               Nenhuma despesa corresponde aos filtros aplicados
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-              Ajuste o termo de busca, a categoria ou o status selecionado para visualizar os lançamentos de {formatMonthYear(comp)}.
+              Ajuste a busca, a categoria ou o status para ver os lançamentos de {formatMonthYear(comp)}.
             </p>
             {hasActiveFilters && (
               <div className="flex items-center justify-center pt-1">
@@ -731,13 +748,16 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                   onClick={clearExpenseFilters}
                   className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
-                  Limpar Filtros
+                  Limpar filtros
                 </button>
               </div>
             )}
           </div>
         ) : (
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+          <div
+            data-testid="expense-list"
+            className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800 xl:col-start-1 xl:min-w-0"
+          >
             {filteredExpenses.map((d) => {
               const isEssencial = isEssentialCategory(d.categoria, d.natureza);
               const dueStatus = classifyExpenseDueStatus(d, comp);
@@ -745,10 +765,11 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               return (
                 <div
                   key={d.id}
-                  className="py-3.5 space-y-3"
+                  data-testid="expense-item"
+                  className="py-3.5 space-y-3 xl:py-4"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 xl:min-w-0">
+                    <div className="space-y-1 xl:min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span
                           className={`text-sm font-bold ${
@@ -784,13 +805,13 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                           </span>
                         ) : (
                           <span className="text-amber-700 dark:text-amber-400 font-medium">
-                            Aguardando Pagamento · Vence dia {d.diaVencimento}
+                            Aguardando pagamento · Vence dia {d.diaVencimento}
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-3">
+                    <div className="flex items-center justify-between sm:justify-end gap-3 xl:shrink-0">
                       <span
                         className={`font-mono tabular-nums text-base font-bold privacy-val ${
                           d.paga ? 'text-slate-600 dark:text-slate-400' : 'text-slate-900 dark:text-white'
@@ -804,19 +825,25 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                           <button
                             type="button"
                             onClick={() => onRefundExpense(d.id)}
+                            aria-label="Desfazer pagamento"
+                            title={`Desfazer pagamento de ${d.descricao}`}
                             className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Desfazer pagamento</span>
+                            <span className="xl:hidden">Desfazer pagamento</span>
+                            <span className="hidden xl:inline">Desfazer</span>
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => onOpenPayExpenseModal(d.id)}
+                            aria-label="Marcar como paga"
+                            title={`Marcar ${d.descricao} como paga`}
                             className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Marcar como paga</span>
+                            <span className="xl:hidden">Marcar como paga</span>
+                            <span className="hidden xl:inline">Pagar</span>
                           </button>
                         )}
                         <button
@@ -825,18 +852,21 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             editingExpenseId === d.id ? setEditingExpenseId(null) : startEditExpense(d)
                           }
                           aria-label={`Editar despesa ${d.descricao}`}
-                          className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center gap-1"
+                          title={`Editar despesa ${d.descricao}`}
+                          className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center gap-1 xl:w-11 xl:px-0"
                         >
-                          <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>Editar Despesa</span>
+                          <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span className="xl:hidden">Editar Despesa</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => onEditExpenseAmount(d.id)}
                           aria-label={`Ajustar valor de ${d.descricao}`}
-                          className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center"
+                          title={`Ajustar valor de ${d.descricao}`}
+                          className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center gap-1 xl:w-11 xl:px-0"
                         >
-                          Ajustar Valor
+                          <DollarSign className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span className="xl:hidden">Ajustar Valor</span>
                         </button>
                         <button
                           type="button"

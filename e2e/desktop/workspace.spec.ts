@@ -169,7 +169,7 @@ test('DESKTOP-06: cada seção principal tem exatamente um H1 visível', async (
 test('DESKTOP-07: Extrato e Conciliação dividem a mesma linha em 5/7', async ({ page }) => {
   await openDesktop(page);
   const recent = page.locator('#recent-ledger-heading');
-  const matrix = page.getByRole('heading', { name: /Matriz de Conciliação Patrimonial/ });
+  const matrix = page.getByRole('heading', { name: /Como seu patrimônio está distribuído/ });
   await expect(recent).toBeVisible();
   await expect(matrix).toBeVisible();
 
@@ -197,8 +197,8 @@ test('DESKTOP-07: Extrato e Conciliação dividem a mesma linha em 5/7', async (
 
 test('DESKTOP-08: 50/30/20 e Radar do dia formam 7/5 e reduzem a rolagem', async ({ page }) => {
   await openDesktop(page);
-  const budget = page.getByRole('heading', { name: /Termômetro do Ciclo Mensal/ });
-  const cardRadar = page.getByText('Melhor Cartão para Compras Hoje', { exact: true });
+  const budget = page.getByRole('heading', { name: /Orçamento 50\/30\/20 do mês/ });
+  const cardRadar = page.getByText('Melhor cartão para comprar hoje', { exact: true });
   await expect(budget).toBeVisible();
   await expect(cardRadar).toBeVisible();
 
@@ -237,13 +237,13 @@ test('DESKTOP-09: blocos analíticos usam títulos H2 consistentes', async ({ pa
   await openDesktop(page);
   const panel = page.locator('#tabpanel-visao-geral');
   for (const name of [
-    /Matriz de Conciliação Patrimonial/,
-    /Distribuição de Gastos por Categoria/,
-    /Suas Caixinhas & Previsão Temporal/,
-    /Termômetro do Ciclo Mensal/,
-    /Melhor Cartão para Compras Hoje/,
-    /Bússola de Independência Financeira/,
+    'Como seu patrimônio está distribuído',
+    'Gastos por categoria',
+    'Caixinhas e projeção das metas',
+    'Orçamento 50/30/20 do mês',
+    'Melhor cartão para comprar hoje',
+    'Independência financeira (FIRE)',
   ]) {
-    await expect(panel.getByRole('heading', { name, level: 2 })).toBeVisible();
+    await expect(panel.getByRole('heading', { name, exact: true, level: 2 })).toBeVisible();
   }
 });

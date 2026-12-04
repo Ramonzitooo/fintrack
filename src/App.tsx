@@ -1808,6 +1808,12 @@ export default function App() {
     { id: 'impostos', label: 'Impostos (RTC)', icon: Scale },
   ] satisfies ReadonlyArray<{ id: AppTab; label: string; icon: LucideIcon }>;
 
+  const desktopNavGroups = [
+    { label: 'Visão geral', items: navItems.slice(0, 1) },
+    { label: 'Patrimônio e metas', items: navItems.slice(1, 3) },
+    { label: 'Rotina financeira', items: navItems.slice(3) },
+  ];
+
   const handleMobileDestinationSelect = (destination: MobileDestination) => {
     setActiveTab(resolveMobileTab(destination, activeTab, lastMobileTabs));
   };
@@ -1929,76 +1935,140 @@ export default function App() {
       </a>
       {/* Em telas largas, o mesmo chrome vira um rail vertical fora do fluxo do conteúdo. */}
       <header className="sticky top-0 z-30 apple-glass-header xl:fixed xl:inset-y-0 xl:left-0 xl:w-60 xl:overflow-y-auto xl:border-r xl:border-slate-200/80 xl:dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 md:gap-8 xl:h-full xl:min-h-[640px] xl:max-w-none xl:flex-col xl:items-stretch xl:justify-start xl:gap-6 xl:px-5 xl:py-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 md:gap-8 xl:h-full xl:min-h-[720px] xl:max-w-none xl:flex-col xl:items-stretch xl:justify-start xl:gap-0 xl:px-5 xl:py-6">
           <a
             href="#visao-geral"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab('visao-geral');
             }}
-            className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 rounded-lg xl:px-3 xl:py-2"
+            className="shrink-0 rounded-lg font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white xl:px-2"
           >
-            FinTrack
+            <span className="flex items-center gap-3">
+              <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white xl:flex">
+                <Wallet className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <span>
+                <span className="block">FinTrack</span>
+                <span className="mt-0.5 hidden text-[11px] font-medium tracking-normal text-slate-500 dark:text-slate-400 xl:block">
+                  Finanças pessoais
+                </span>
+              </span>
+            </span>
           </a>
+
+          <div className="shrink-0 xl:mt-6">
+            <button
+              type="button"
+              onClick={() => setActiveModal('newExpense')}
+              className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 xl:w-full xl:justify-center xl:text-sm"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Registrar Gasto</span>
+            </button>
+          </div>
 
           <nav
             role="tablist"
             aria-label="Navegação principal"
             aria-orientation="vertical"
-            className="hidden xl:flex xl:w-full xl:flex-col xl:items-stretch xl:gap-1 xl:py-2"
+            className="hidden xl:mt-6 xl:flex xl:w-full xl:flex-col xl:items-stretch xl:gap-5"
           >
-            {navItems.map((item, idx) => {
-              const active = activeTab === item.id;
-              const ItemIcon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  ref={(el) => {
-                    desktopTabRefs.current[idx] = el;
-                  }}
-                  role="tab"
-                  id={`tab-${item.id}`}
-                  aria-selected={active}
-                  aria-controls={`tabpanel-${item.id}`}
-                  tabIndex={active ? 0 : -1}
-                  onClick={() => setActiveTab(item.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx, desktopTabRefs, 'vertical')}
-                  className={`relative isolate min-h-[48px] w-full inline-flex items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    idx === 1 || idx === 4 || idx === 6 ? 'mt-3' : ''
-                  } ${
-                    active
-                      ? 'text-emerald-800 dark:text-emerald-300'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+            {desktopNavGroups.map((group) => (
+              <div key={group.label} role="group" aria-label={group.label} className="space-y-1">
+                <p
+                  aria-hidden="true"
+                  className="px-3 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400"
                 >
-                  <ItemIcon className="relative z-10 w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-                  <span className="relative z-10">{item.label}</span>
-                  {active && (
-                    <motion.span
-                      layoutId="desktop-tab-indicator"
-                      aria-hidden="true"
-                      transition={
-                        shouldReduceMotion
-                          ? { duration: 0 }
-                          : { type: 'spring', bounce: 0, duration: 0.24 }
-                      }
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-emerald-100/90 dark:bg-emerald-950/70 -z-10"
-                    />
-                  )}
-                </button>
-              );
-            })}
+                  {group.label}
+                </p>
+                {group.items.map((item) => {
+                  const idx = navItems.findIndex((candidate) => candidate.id === item.id);
+                  const active = activeTab === item.id;
+                  const ItemIcon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      ref={(el) => {
+                        desktopTabRefs.current[idx] = el;
+                      }}
+                      role="tab"
+                      id={`tab-${item.id}`}
+                      aria-selected={active}
+                      aria-controls={`tabpanel-${item.id}`}
+                      tabIndex={active ? 0 : -1}
+                      onClick={() => setActiveTab(item.id)}
+                      onKeyDown={(e) => handleTabKeyDown(e, idx, desktopTabRefs, 'vertical')}
+                      className={`relative isolate inline-flex min-h-[48px] w-full shrink-0 cursor-pointer items-center gap-3 whitespace-nowrap rounded-xl px-3 text-left text-sm font-semibold transition-colors ${
+                        active
+                          ? 'text-emerald-900 dark:text-emerald-200'
+                          : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white'
+                      }`}
+                    >
+                      <ItemIcon className="relative z-10 h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                      <span className="relative z-10">{item.label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId="desktop-tab-indicator"
+                          aria-hidden="true"
+                          transition={
+                            shouldReduceMotion
+                              ? { duration: 0 }
+                              : { type: 'spring', bounce: 0, duration: 0.24 }
+                          }
+                          className="pointer-events-none absolute inset-0 -z-10 rounded-xl bg-emerald-100/90 dark:bg-emerald-950/70"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
-          <div className="shrink-0 xl:mt-auto xl:pt-6">
-            <button
-              onClick={() => setActiveModal('newExpense')}
-              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer xl:w-full xl:justify-center"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Registrar Gasto</span>
-            </button>
-          </div>
+          <nav
+            aria-label="Ferramentas e segurança"
+            className="hidden xl:mt-auto xl:block xl:border-t xl:border-slate-200/80 xl:pt-5 xl:dark:border-slate-800"
+          >
+            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              Ferramentas
+            </p>
+            <div className="space-y-1">
+              <button
+                id="desktop-tab-diagnostico"
+                type="button"
+                aria-pressed={activeTab === 'diagnostico'}
+                onClick={() => setActiveTab(activeTab === 'diagnostico' ? 'visao-geral' : 'diagnostico')}
+                className={`inline-flex min-h-[48px] w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold transition-colors ${
+                  activeTab === 'diagnostico'
+                    ? 'bg-emerald-100/90 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white'
+                }`}
+              >
+                <ClipboardCheck className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                <span>Diagnóstico</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModal('vaultSecurity')}
+                className="inline-flex min-h-[48px] w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white"
+              >
+                <Shield
+                  className={`h-[18px] w-[18px] shrink-0 ${vaultActive ? 'text-emerald-700 dark:text-emerald-400' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Cofre</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModal('backup')}
+                className="inline-flex min-h-[48px] w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white"
+              >
+                <Download className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                <span>Backup e dados</span>
+              </button>
+            </div>
+          </nav>
         </div>
       </header>
 
@@ -2075,14 +2145,14 @@ export default function App() {
         </div>
 
         {/* Contextual Workspace Toolbar */}
-        <div className="flex flex-col gap-3 pb-3 border-b border-slate-200/80 dark:border-slate-800 md:border-b-0 md:pb-0 lg:flex-row lg:items-center lg:justify-between xl:gap-6">
-          <div className="flex items-center gap-3 flex-wrap lg:flex-nowrap">
+        <div className="flex flex-col gap-3 border-b border-slate-200/80 pb-3 dark:border-slate-800 md:border-b-0 md:pb-0 lg:flex-row lg:items-center lg:justify-between xl:gap-6 xl:rounded-2xl xl:border xl:border-slate-200/80 xl:bg-white/70 xl:px-4 xl:py-0 xl:dark:border-slate-800 xl:dark:bg-slate-900/60">
+          <div className="flex flex-wrap items-center gap-3 lg:flex-nowrap">
             <button
               id="tab-diagnostico"
               type="button"
               aria-pressed={activeTab === 'diagnostico'}
               onClick={() => setActiveTab(activeTab === 'diagnostico' ? 'visao-geral' : 'diagnostico')}
-              className={`min-h-[48px] px-3 py-2 rounded-lg text-xs font-semibold hidden md:inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] px-3 py-2 rounded-lg text-xs font-semibold hidden md:inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 xl:hidden ${
                 activeTab === 'diagnostico'
                   ? 'bg-emerald-700 text-white'
                   : 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 border border-slate-200 dark:border-slate-800 hover:bg-emerald-50/50'
@@ -2148,7 +2218,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveModal('vaultSecurity')}
               aria-label="Configurar Cofre Zero-Knowledge"
-              className={`min-h-[44px] px-2.5 py-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-2.5 py-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 xl:hidden ${
                 vaultActive
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
                   : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -2162,7 +2232,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveModal('backup')}
               aria-label="Backup e Dados"
-              className="min-h-[44px] px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 xl:hidden"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Backup</span>

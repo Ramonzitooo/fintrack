@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
+import { MonthlyComparisonCard } from './MonthlyComparisonCard';
 import {
   addMoney,
   annualToMonthlyRate,
@@ -372,12 +373,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   return (
     <div className="space-y-6 xl:grid xl:grid-cols-12 xl:gap-6 xl:space-y-0 xl:[&>*]:col-span-12">
       {/* Cabeçalho Semântico do Hoje */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white xl:text-3xl">
             Hoje
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+          <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
             Saldo disponível, compromissos e objetivos reunidos em{' '}
             <strong className="text-slate-800 dark:text-slate-200">{formatMonthYear(comp)}</strong>.
           </p>
@@ -387,7 +388,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       {/* BLOCO PRINCIPAL: DISPONÍVEL APÓS CONTAS PENDENTES */}
       <section
         aria-labelledby="available-balance-heading"
-        className={`rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-800/60 dark:bg-emerald-950/25 sm:p-6 ${
+        data-testid="desktop-balance-hero"
+        className={`flex flex-col justify-center rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-800/60 dark:bg-emerald-950/25 sm:p-6 xl:p-7 ${
           !showOnboardingChecklist && !hasCriticalDueExpenses ? 'xl:col-span-7!' : ''
         }`}
       >
@@ -678,46 +680,47 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       {/* CONTEXTO DE RITMO: DIÁRIA SEGURA ATÉ O PRÓXIMO SALÁRIO */}
       <section
         aria-labelledby="safe-daily-heading"
-        className={`bg-emerald-950 text-white rounded-2xl p-6 border border-emerald-800/60 ${
+        data-testid="desktop-daily-support"
+        className={`rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white ${
           !showOnboardingChecklist && !hasCriticalDueExpenses ? 'xl:col-span-5!' : ''
         }`}
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 xl:flex-col xl:items-start">
+        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center xl:h-full xl:flex-col xl:items-start">
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-300">
-              <h2 id="safe-daily-heading">Orçamento Diário Seguro até o Próximo Salário</h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <h2 id="safe-daily-heading">Diária segura até o próximo salário</h2>
               <span aria-hidden="true">·</span>
-              <span>
+              <span className="text-slate-500 dark:text-slate-400">
                 {isZeroState
                   ? 'Aguardando configuração'
                   : diariaSegura <= 0
-                  ? 'Margem Esgotada'
+                  ? 'Margem esgotada'
                   : diariaSegura < 25
-                  ? 'Ritmo Apertado'
-                  : 'Ritmo Sob Controle'}
+                  ? 'Ritmo apertado'
+                  : 'Ritmo sob controle'}
               </span>
             </div>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span
                 id="displayDiariaSegura"
-                className="font-mono tabular-nums text-3xl sm:text-4xl font-extrabold tracking-tight text-white privacy-val"
+                className="privacy-val font-mono text-3xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-white sm:text-4xl"
               >
                 {fmtBRL(diariaSegura)}
               </span>
-              <span className="text-sm text-emerald-200/90 font-medium">
-                / dia livre para gastar hoje
+              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                livres para gastar por dia
               </span>
             </div>
-            <p className="text-sm text-emerald-100/85 leading-relaxed max-w-2xl">
+            <p className="max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
               {isZeroState ? (
                 'Cadastre sua renda, uma conta e as despesas do mês para calcular um valor diário seguro com base no seu caixa real.'
               ) : (
                 <>
                   Restam <strong className="tabular-nums">{daysUntilNextPayday} dias</strong> até o
-                  próximo pagamento previsto (<strong>{nextPaydayFormatted}</strong>). Calculado sobre
-                  a menor margem entre a sobra mensal do salário (
+                  próximo pagamento previsto (<strong>{nextPaydayFormatted}</strong>). O cálculo usa a
+                  menor margem entre a sobra mensal prevista (
                   <span className="font-mono tabular-nums privacy-val">{fmtBRL(sobraPrevistaMes)}</span>
-                  ) e seu Saldo Livre Real (
+                  ) e o saldo livre (
                   <span className="font-mono tabular-nums privacy-val">
                     {fmtBRL(Math.max(0, saldoLivre))}
                   </span>
@@ -726,13 +729,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               )}
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex shrink-0 items-center gap-3 xl:mt-auto">
             <button
               type="button"
               onClick={onOpenPaydayModal}
-              className="min-h-[48px] px-4 py-2.5 rounded-lg bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 border border-emerald-700/70 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
-              <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Ajustar Data do Salário</span>
             </button>
           </div>
@@ -742,9 +745,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       {/* INDICADORES FINANCEIROS SECUNDÁRIOS */}
       <section
         aria-label="Indicadores financeiros"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+        data-testid="desktop-kpi-strip"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:gap-0 xl:overflow-hidden xl:rounded-2xl xl:border xl:border-slate-200 xl:bg-white xl:dark:border-slate-800 xl:dark:bg-slate-900"
       >
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 xl:rounded-none xl:border-y-0 xl:border-l-0">
           <div>
             <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
               <span className="font-semibold">Patrimônio Líquido</span>
@@ -757,12 +761,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               {fmtBRL(patrimonioLiquido)}
             </div>
           </div>
-          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
+          <div className="mt-3 border-t border-slate-100 pt-3 font-mono text-xs tabular-nums text-slate-600 privacy-val dark:border-slate-800 dark:text-slate-400">
             Contas ({fmtBRL(totalBancos)}) + Caixinhas ({fmtBRL(totalCaixinhas)})
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 xl:rounded-none xl:border-y-0 xl:border-l-0">
           <div>
             <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
               <span className="font-semibold">Taxa de Poupança</span>
@@ -775,7 +779,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               {budget503020.investmentsPct}%
             </div>
             <div
-              className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2"
+              className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
               role="progressbar"
               aria-label="Taxa de Poupança"
               aria-valuenow={clampPct(Math.round(budget503020.investmentsPct))}
@@ -783,17 +787,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               aria-valuemax={100}
             >
               <div
-                className="h-full bg-sky-600 dark:bg-sky-400 rounded-full transition-all duration-300"
+                className="h-full rounded-full bg-sky-600 transition-all duration-300 dark:bg-sky-400"
                 style={{ width: `${clampPct(budget503020.investmentsPct)}%` }}
               />
             </div>
           </div>
-          <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
+          <div className="mt-2 font-mono text-xs tabular-nums text-slate-600 privacy-val dark:text-slate-400">
             {fmtBRL(totalAportesPlanejados)} de {fmtBRL(rendaTotalMes)} líquidos
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 xl:rounded-none xl:border-0">
           <div>
             <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
               <span className="font-semibold">Autonomia da Reserva</span>
@@ -806,7 +810,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               {mesesCobertura} meses
             </div>
             <div
-              className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2"
+              className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
               role="progressbar"
               aria-label="Autonomia da Reserva de Emergência"
               aria-valuenow={pctCoberturaProg}
@@ -814,41 +818,43 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               aria-valuemax={100}
             >
               <div
-                className="h-full bg-emerald-600 dark:bg-emerald-400 rounded-full transition-all duration-300"
+                className="h-full rounded-full bg-emerald-600 transition-all duration-300 dark:bg-emerald-400"
                 style={{ width: `${pctCoberturaProg}%` }}
               />
             </div>
           </div>
-          <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums privacy-val">
+          <div className="mt-2 font-mono text-xs tabular-nums text-slate-600 privacy-val dark:text-slate-400">
             Reserva ({fmtBRL(saldoEmergencia)}) ÷ Custo ({fmtBRL(baseCustoMensal)})
           </div>
         </div>
       </section>
 
+      <MonthlyComparisonCard state={state} onNavigate={onNavigate} />
+
       {/* ZONA 1.5: ASSISTENTE DE BOLSO (BOLSO RÁPIDO 1-TOQUE & POSSO COMPRAR ISSO HOJE?) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 xl:col-span-7!">
         {/* Widget 1: Bolso Rápido (1-Toque) */}
         <section
           aria-labelledby="pocket-quick-heading"
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 xl:p-4 flex flex-col justify-between space-y-4 xl:space-y-3"
         >
-          <div className="space-y-3">
+          <div className="space-y-3 xl:space-y-2">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
                   <Zap className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Assistente de Bolso</span>
+                  <span>Assistente de bolso</span>
                 </div>
                 <h2
                   id="pocket-quick-heading"
                   className="text-base font-bold text-slate-900 dark:text-white mt-0.5"
                 >
-                  Bolso Rápido (1-Toque)
+                  Registrar gasto rápido
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {defaultPocketBank
-                    ? `Debita imediatamente de ${defaultPocketBank.nome} e atualiza sua Diária Segura.`
-                    : 'Sem conta cadastrada: o gasto entra como pendente na aba Despesas.'}
+                    ? `O valor sai de ${defaultPocketBank.nome} e atualiza sua diária segura.`
+                    : 'Sem conta cadastrada, o gasto fica pendente em Despesas.'}
                 </p>
               </div>
             </div>
@@ -859,7 +865,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   htmlFor="pocket-quick-input"
                   className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
                 >
-                  Lançamento por texto natural
+                  Descreva o gasto
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
@@ -871,14 +877,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       if (quickExpenseFeedback) setQuickExpenseFeedback(null);
                     }}
                     placeholder="ex.: café 18,50 pix"
-                    className="flex-1 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-white"
+                    className="min-w-0 flex-1 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-white"
                   />
                   <button
                     type="submit"
                     className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                   >
                     <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Registrar Gasto</span>
+                    <span>Registrar gasto</span>
                   </button>
                 </div>
               </div>
@@ -886,7 +892,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
             <div className="space-y-1.5">
               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-                Atalhos rápidos de rotina (1 clique):
+                Sugestões para registrar
               </span>
               <div className="flex flex-wrap gap-2">
                 {QUICK_POCKET_CHIPS.map((chip) => (
@@ -934,23 +940,23 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         {/* Widget 2: Posso Comprar Isso Hoje? */}
         <section
           aria-labelledby="pocket-buy-heading"
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 xl:p-4 flex flex-col justify-between space-y-4 xl:space-y-3"
         >
-          <div className="space-y-3">
+          <div className="space-y-3 xl:space-y-2">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-700 dark:text-sky-400">
                   <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Decisão Determinística</span>
+                  <span>Simulador de compra</span>
                 </div>
                 <h2
                   id="pocket-buy-heading"
                   className="text-base font-bold text-slate-900 dark:text-white mt-0.5"
                 >
-                  Posso Comprar Isso Hoje?
+                  Posso comprar isso hoje?
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Avalia o impacto real no seu Saldo Livre, na Diária Segura e em Horas de Vida.
+                  Veja como a compra afeta seu saldo livre e sua diária segura.
                 </p>
               </div>
 
@@ -1043,7 +1049,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
           <p
             aria-live="polite"
-            className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-lg px-3 py-2.5 privacy-val"
+            className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-lg px-3 py-2.5 xl:py-2 privacy-val"
           >
             {purchaseVerdict.recomendacao}
           </p>
@@ -1060,13 +1066,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400">
                 <History className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Extrato Recente</span>
+                <span>Atividade da conta</span>
               </div>
               <h2
                 id="recent-ledger-heading"
                 className="text-base font-bold text-slate-900 dark:text-white mt-0.5"
               >
-                Últimas Movimentações do Extrato
+                Movimentações recentes
               </h2>
             </div>
             <button
@@ -1074,7 +1080,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               onClick={() => onNavigate('bancos')}
               className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
-              <span>Abrir Extrato em Bancos</span>
+              <span>Abrir extrato</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
@@ -1139,18 +1145,21 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5 ${
         ultimasMovimentacoes.length > 0 ? 'xl:col-span-7!' : ''
       }`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 xl:flex-col xl:items-start">
-          <div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Matriz de Conciliação Patrimonial: Onde está cada real
+              Como seu patrimônio está distribuído
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Cruza o dinheiro custodiado nas contas e corretoras com o que já está carimbado para metas e contas a vencer.
+              Compare os saldos das contas com as reservas e os compromissos deste mês.
             </p>
           </div>
-          <div className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-            Ativos Totais Mapeados:{' '}
-            <strong className="font-mono tabular-nums text-slate-900 dark:text-white privacy-val">
+          <div
+            data-testid="patrimony-total"
+            className="shrink-0 text-xs font-medium text-slate-600 dark:text-slate-300 sm:text-right"
+          >
+            <span className="block">Total em contas e caixinhas</span>
+            <strong className="mt-1 block font-mono text-lg tabular-nums text-slate-900 dark:text-white privacy-val">
               {fmtBRL(addMoney(totalBancos, totalCaixinhas))}
             </strong>
           </div>
@@ -1217,7 +1226,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
           <div>
             <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
-              Custódia Física (Contas Bancárias)
+              Contas e saldos
             </h3>
             {state.bancos.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-3">
@@ -1264,7 +1273,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
           <div>
             <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
-              Destinação Carimbada (Objetivos & Compromissos)
+              Reservas e compromissos
             </h3>
             <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-b border-slate-100 dark:border-slate-800">
               {state.caixinhas.map((cx) => (
@@ -1309,11 +1318,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               id="category-donut-heading"
               className="text-base font-bold text-slate-900 dark:text-white"
             >
-              Distribuição de Gastos por Categoria
+              Gastos por categoria
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Participação exata de cada categoria nas despesas registradas em{' '}
-              {formatMonthYear(comp)}.
+              Participação de cada categoria nas despesas de {formatMonthYear(comp)}.
             </p>
           </div>
           {categoryBreakdown.length > 0 && (
@@ -1322,7 +1330,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               onClick={() => onNavigate('despesas')}
               className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
-              <span>Detalhar Despesas</span>
+              <span>Detalhar despesas</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           )}
@@ -1406,39 +1414,43 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
 
             {/* Lista Lateral de Categorias */}
-            <div className="lg:col-span-7 space-y-3">
+            <div
+              data-testid="category-list"
+              className="lg:col-span-7 grid grid-cols-1 content-center gap-x-5 xl:grid-cols-2"
+            >
               {donutSegments.map((seg) => (
                 <div
                   key={seg.categoria}
-                  className="rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-800/30 p-3 space-y-1.5"
+                  data-testid="category-item"
+                  className="border-b border-slate-100 dark:border-slate-800 py-3 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="w-3 h-3 rounded-full shrink-0"
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: seg.color }}
                         aria-hidden="true"
                       />
-                      <span className="font-bold text-slate-900 dark:text-white truncate">
+                      <span className="font-semibold text-slate-900 dark:text-white truncate">
                         {seg.categoria}
                       </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-                        ({seg.count} {seg.count === 1 ? 'item' : 'itens'} ·{' '}
-                        {seg.isEssential ? 'Essencial' : 'Estilo de Vida'})
-                      </span>
                     </div>
-
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white privacy-val">
-                        {fmtBRL(seg.valor)}
-                      </span>
-                      <span className="font-mono tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                        {seg.percentual.toFixed(1).replace('.', ',')}%
-                      </span>
-                    </div>
+                    <span className="shrink-0 font-mono tabular-nums text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      {seg.percentual.toFixed(1).replace('.', ',')}%
+                    </span>
                   </div>
 
-                  <div className="w-full h-1.5 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {seg.count} {seg.count === 1 ? 'item' : 'itens'} ·{' '}
+                      {seg.isEssential ? 'Essencial' : 'Estilo de vida'}
+                    </span>
+                    <span className="shrink-0 font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-white privacy-val">
+                      {fmtBRL(seg.valor)}
+                    </span>
+                  </div>
+
+                  <div className="w-full h-1 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-300"
                       style={{
@@ -1459,10 +1471,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Suas Caixinhas & Previsão Temporal com Juros Compostos
+              Caixinhas e projeção das metas
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Projeção exata combinando seus aportes mensais + capitalização composta líquida do CDI.
+              Acompanhe o progresso e a previsão de cada meta com seus aportes e o rendimento do CDI.
             </p>
           </div>
           <button
@@ -1470,7 +1482,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             onClick={() => onNavigate('caixinhas')}
             className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <span>Gerenciar Caixinhas</span>
+            <span>Gerenciar caixinhas</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           </button>
         </div>
@@ -1608,12 +1620,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 xl:col-span-7!">
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Termômetro do Ciclo Mensal (Metodologia 50 / 30 / 20 Real)
+            Orçamento 50/30/20 do mês
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Classifica automaticamente suas despesas em <strong>Essenciais (alvo ≤ 50%)</strong>,{' '}
-            <strong>Estilo de Vida (alvo ≤ 30%)</strong> e{' '}
-            <strong>Futuro/Aportes (alvo ≥ 20%)</strong>.
+            Compare <strong>essenciais</strong>, <strong>estilo de vida</strong> e{' '}
+            <strong>aportes</strong> com sua renda líquida. Os alvos aparecem em cada indicador.
           </p>
         </div>
 
@@ -1728,7 +1739,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <h2 className="font-semibold">Melhor Cartão para Compras Hoje</h2>
+              <h2 className="font-semibold">Melhor cartão para comprar hoje</h2>
               <span>{melhorStatus}</span>
             </div>
             <div className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
@@ -1736,8 +1747,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {melhorCartao
-                ? `Comprando hoje, você ganha ${melhorPrazo} dias de prazo até o vencimento da fatura (dia ${melhorCartao.diaVencimento}).`
-                : 'Cadastre seus cartões para o algoritmo indicar a melhor janela de compra sem juros.'}
+                ? `Comprando hoje, a fatura vence em ${melhorPrazo} dias (dia ${melhorCartao.diaVencimento}).`
+                : 'Cadastre seus cartões para comparar o prazo até o próximo vencimento.'}
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
@@ -1746,7 +1757,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               onClick={() => onNavigate('cartoes')}
               className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <span>Simular Compra nos Cartões</span>
+              <span>Simular compra nos cartões</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
@@ -1755,7 +1766,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <h2 className="font-semibold">Bússola de Independência Financeira (FIRE)</h2>
+              <h2 className="font-semibold">Independência financeira (FIRE)</h2>
               <span className="tabular-nums">SWR {state.configuracoes.swrAnualPct}% a.a.</span>
             </div>
             <div className="mt-2 font-mono tabular-nums text-lg font-bold text-slate-900 dark:text-white">
@@ -1781,7 +1792,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               onClick={() => onNavigate('caixinhas')}
               className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <span>Simular Plano FIRE</span>
+              <span>Simular plano FIRE</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
@@ -1793,18 +1804,18 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h3 className="text-xs font-bold text-amber-900 dark:text-amber-300">
-              Custo de Oportunidade Detectado: Dinheiro Parado a 0% do CDI
+              Seu dinheiro pode render mais
             </h3>
             <p className="text-xs text-amber-800 dark:text-amber-200/80 leading-relaxed">
-              Você possui{' '}
+              Há{' '}
               <strong className="font-mono tabular-nums privacy-val">
                 {fmtBRL(saldoSemRendimento)}
               </strong>{' '}
-              em contas que não rendem juros automáticos. Transferindo esse valor para uma conta remunerada a 100% do CDI, você ganharia cerca de{' '}
+              em contas sem rendimento automático. Em uma conta a 100% do CDI, o rendimento estimado seria de{' '}
               <strong className="font-mono tabular-nums privacy-val">
                 + {fmtBRL(saldoSemRendimento * monthlyNetCdiRate)}/mês
-              </strong>{' '}
-              líquidos de IR sem risco e com liquidez imediata.
+              </strong>
+              , já líquido de IR, conforme as taxas configuradas.
             </p>
           </div>
           <button
@@ -1812,7 +1823,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             onClick={() => onNavigate('bancos')}
             className="min-h-[44px] px-4 py-2 rounded-lg bg-amber-900 text-white text-xs font-semibold shrink-0 hover:bg-amber-800 transition-colors cursor-pointer"
           >
-            Otimizar Contas no CDI
+            Revisar contas
           </button>
         </div>
       )}
