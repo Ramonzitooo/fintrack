@@ -5,7 +5,9 @@ import {
   annualToMonthlyRate,
   calculateCreditCardGraceDays,
   calculateOfficialPayrollTaxes,
+  fromCents,
   simulateCashVsInstallments,
+  toCents,
 } from '../utils/financeMath';
 import {
   AlertTriangle,
@@ -635,101 +637,148 @@ export const CardsTab: React.FC<CardsTabProps> = ({
   };
 
   const simResult = simulateCashVsInstallments(simValor, simDesconto, simParcelas, simTaxaCdi);
+  const totalFaturas = fromCents(
+    state.cartoes.reduce((total, card) => total + toCents(card.faturaAtual || 0), 0)
+  );
+  const totalLimiteDisponivel = fromCents(
+    state.cartoes.reduce((total, card) => {
+      const limiteEmCentavos = toCents(card.limiteTotal || 5000);
+      const faturaEmCentavos = toCents(card.faturaAtual || 0);
+      return total + Math.max(0, limiteEmCentavos - faturaEmCentavos);
+    }, 0)
+  );
+  const maiorPrazo = state.cartoes.length
+    ? Math.max(
+        ...state.cartoes.map((card) => calculateCreditCardGraceDays(card.diaCorte, card.diaVencimento).daysToPay)
+      )
+    : 0;
 
   return (
-    <div className="space-y-6">
-      {/* GESTÃO DE CARTÕES COM LIMITE, FATURA ATUAL E PRAZO EXATO */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+    <div className="space-y-6 xl:space-y-8">
+      <section aria-labelledby="cards-heading" className="space-y-5">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
-              Cartões de Crédito, Faturas & Janela de Prazo
+            <h1 id="cards-heading" className="text-2xl xl:text-[28px] font-bold tracking-tight text-slate-900 dark:text-white">
+              Cartões
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Controle a fatura aberta, o uso do limite e veja quantos dias exatos você ganha comprando hoje.
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Acompanhe faturas, limites e prazos de pagamento.
             </p>
           </div>
           <button
             type="button"
             onClick={onOpenNewCard}
-            className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Adicionar Cartão</span>
+            <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="xl:hidden">Adicionar cartão</span>
+            <span className="hidden xl:inline">Novo cartão</span>
           </button>
         </div>
 
+        {state.cartoes.length > 0 && (
+          <div
+            data-testid="cards-summary"
+            className="hidden xl:grid xl:grid-cols-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Faturas abertas</p>
+              <p className="mt-1 text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white privacy-val">
+                {fmtBRL(totalFaturas)}
+              </p>
+            </div>
+            <div className="px-5 py-4 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Limite disponível</p>
+              <p className="mt-1 text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400 privacy-val">
+                {fmtBRL(totalLimiteDisponivel)}
+              </p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Maior prazo</p>
+              <p className="mt-1 text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white">
+                {maiorPrazo} <span className="text-sm font-sans font-semibold">dias</span>
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Para compras feitas hoje</p>
+            </div>
+          </div>
+        )}
+
         {state.cartoes.length === 0 ? (
-          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center flex flex-col items-center space-y-3">
+          <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-8 text-center flex flex-col items-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
               <CreditCardIcon className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1 max-w-md">
-              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Nenhum cartão de crédito cadastrado
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Cadastre seus cartões com dia de corte e vencimento para acompanhar o limite utilizado e descobrir qual cartão oferece a maior janela sem juros hoje.
+              <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">Nenhum cartão cadastrado</h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                Adicione um cartão para acompanhar a fatura, o limite disponível e o prazo de pagamento.
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenNewCard}
-              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Adicionar Primeiro Cartão</span>
+              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Adicionar primeiro cartão</span>
             </button>
           </div>
         ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {state.cartoes.map((card) => {
-            const grace = calculateCreditCardGraceDays(card.diaCorte, card.diaVencimento);
-            const limite = card.limiteTotal || 5000;
-            const fatura = card.faturaAtual || 0;
-            const usoPct = limite > 0 ? Math.min(100, Math.round((fatura / limite) * 100)) : 0;
+          <div className={`grid grid-cols-1 ${state.cartoes.length > 1 ? 'xl:grid-cols-2' : ''} gap-4`}>
+            {state.cartoes.map((card) => {
+              const grace = calculateCreditCardGraceDays(card.diaCorte, card.diaVencimento);
+              const limite = card.limiteTotal || 5000;
+              const fatura = card.faturaAtual || 0;
+              const usoPct = limite > 0 ? Math.min(100, Math.round((fatura / limite) * 100)) : 0;
 
-            return (
-              <div
-                key={card.id}
-                className="border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">{card.nome}</h3>
-                      <span className="text-slate-600 dark:text-slate-400" aria-hidden="true">·</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">{card.beneficio}</span>
+              return (
+                <article
+                  key={card.id}
+                  data-testid="card-item"
+                  aria-labelledby={`card-name-${card.id}`}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 id={`card-name-${card.id}`} className="text-base font-bold text-slate-900 dark:text-white">
+                          {card.nome}
+                        </h2>
+                        <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          {card.beneficio === 'SemAnuidade' ? 'Sem anuidade' : card.beneficio}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        Fechamento: dia <strong>{card.diaCorte}</strong> · Vencimento: dia <strong>{card.diaVencimento}</strong>
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        <strong className="text-emerald-700 dark:text-emerald-400">{grace.daysToPay} dias para pagar</strong>{' '}
+                        comprando hoje · {grace.statusLabel}
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Fecha dia <strong>{card.diaCorte}</strong> · Vence dia <strong>{card.diaVencimento}</strong> ·{' '}
-                      <strong className="text-emerald-700 dark:text-emerald-400">
-                        {grace.daysToPay} dias de prazo comprando hoje ({grace.statusLabel})
-                      </strong>
-                    </p>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => (editingCardId === card.id ? setEditingCardId(null) : startEditCard(card))}
+                        aria-label={`Editar cartão ${card.nome}`}
+                        title={`Editar cartão ${card.nome}`}
+                        className="min-h-[44px] min-w-[44px] xl:w-11 px-3 xl:px-0 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span className="xl:hidden">Editar cartão</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCard(card.id)}
+                        aria-label={`Remover cartão ${card.nome}`}
+                        title={`Remover cartão ${card.nome}`}
+                        className="min-h-[44px] min-w-[44px] xl:w-11 p-2 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer inline-flex items-center justify-center rounded-lg transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        editingCardId === card.id ? setEditingCardId(null) : startEditCard(card)
-                      }
-                      aria-label={`Editar cartão ${card.nome}`}
-                      className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Editar Cartão</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCard(card.id)}
-                      aria-label={`Remover cartão ${card.nome}`}
-                      className="min-h-[44px] min-w-[44px] p-2 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer inline-flex items-center justify-center rounded-lg"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
 
                 {editingCardId === card.id && (
                   <form
@@ -870,104 +919,115 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                   </form>
                 )}
 
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs privacy-val">
-                    <span className="text-slate-500 dark:text-slate-400">
-                      Fatura Aberta: <strong className="font-mono tabular-nums text-slate-900 dark:text-white">{fmtBRL(fatura)}</strong>
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                      {usoPct}% do limite ({fmtBRL(limite)})
-                    </span>
+                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-end justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Fatura aberta</p>
+                        <p className="mt-1 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white privacy-val">
+                          {fmtBRL(fatura)}
+                        </p>
+                      </div>
+                      <div className="sm:text-right">
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Limite disponível</p>
+                        <p className="mt-1 text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 privacy-val">
+                          {fmtBRL(Math.max(0, limite - fatura))}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+                        <span>{usoPct}% do limite usado</span>
+                        <span>
+                          Limite total: <strong className="font-mono tabular-nums privacy-val">{fmtBRL(limite)}</strong>
+                        </span>
+                      </div>
+                      <div
+                        className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"
+                        role="progressbar"
+                        aria-label={`Uso do limite de ${card.nome}`}
+                        aria-valuenow={usoPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div
+                          className={`h-full rounded-full ${
+                            usoPct > 70 ? 'bg-rose-500' : usoPct > 40 ? 'bg-amber-500' : 'bg-emerald-600'
+                          }`}
+                          style={{ width: `${usoPct}%` }}
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div
-                    className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"
-                    role="progressbar"
-                    aria-label={`Uso do limite de ${card.nome}`}
-                    aria-valuenow={usoPct}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div
-                      className={`h-full rounded-full ${
-                        usoPct > 70 ? 'bg-rose-500' : usoPct > 40 ? 'bg-amber-500' : 'bg-emerald-600'
-                      }`}
-                      style={{ width: `${usoPct}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 privacy-val">
-                    Limite disponível: <strong className="font-mono tabular-nums">{fmtBRL(Math.max(0, limite - fatura))}</strong>
-                  </span>
                   <button
-                    onClick={() => {
-                      if (onRequestEditCardInvoice) {
-                        onRequestEditCardInvoice(card.id, card.nome, fatura);
-                      }
-                    }}
-                    className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center"
+                    type="button"
+                    onClick={() => onRequestEditCardInvoice(card.id, card.nome, fatura)}
+                    className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center transition-colors"
                   >
-                    Atualizar Fatura
+                    Atualizar fatura
                   </button>
                 </div>
-              </div>
+              </article>
             );
           })}
-        </div>
+          </div>
         )}
-      </div>
+      </section>
 
-      {/* SIMULADOR DE DECISÃO DE COMPRA: À VISTA COM DESCONTO VS. PARCELADO + CDI */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+      <section
+        data-testid="purchase-simulator"
+        aria-labelledby="purchase-simulator-heading"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 xl:p-6 space-y-5"
+      >
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">
-            Simulador Matemático: Pagar à Vista com Desconto vs. Parcelar sem Juros + CDI
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Calcula o rendimento real do dinheiro aplicado no CDI enquanto paga as parcelas mês a mês, revelando também o{' '}
-            <strong>Desconto Mínimo de Equilíbrio (Break-Even)</strong>.
+          <h2 id="purchase-simulator-heading" className="text-lg font-bold text-slate-900 dark:text-white">
+            À vista ou parcelado?
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Compare o desconto imediato com o rendimento do CDI durante o parcelamento.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
-            <label htmlFor="sim-valor" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-              Valor da Compra (R$)
+            <label htmlFor="sim-valor" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5">
+              Valor da compra (R$)
             </label>
             <input
               id="sim-valor"
               type="number"
               step="50"
+              min="0"
               value={simValor}
               onChange={(e) => setSimValor(Math.max(0, parseFloat(e.target.value) || 0))}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
             />
           </div>
 
           <div>
-            <label htmlFor="sim-desconto" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-              Desconto à Vista no Pix (%)
+            <label htmlFor="sim-desconto" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5">
+              Desconto à vista (%)
             </label>
             <input
               id="sim-desconto"
               type="number"
               step="0.5"
+              min="0"
               value={simDesconto}
               onChange={(e) => setSimDesconto(Math.max(0, parseFloat(e.target.value) || 0))}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
             />
           </div>
 
           <div>
-            <label htmlFor="sim-parcelas" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-              Parcelas sem Juros
+            <label htmlFor="sim-parcelas" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5">
+              Quantidade de parcelas
             </label>
             <select
               id="sim-parcelas"
               value={simParcelas}
               onChange={(e) => setSimParcelas(parseInt(e.target.value, 10) || 10)}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
             >
               {[2, 3, 4, 5, 6, 8, 10, 12, 18].map((n) => (
                 <option key={n} value={n}>
@@ -978,69 +1038,78 @@ export const CardsTab: React.FC<CardsTabProps> = ({
           </div>
 
           <div>
-            <label htmlFor="sim-taxa-cdi" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-              Rendimento Líquido CDI (% a.m.)
+            <label htmlFor="sim-taxa-cdi" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5">
+              Rendimento líquido do CDI (% ao mês)
             </label>
             <input
               id="sim-taxa-cdi"
               type="number"
               step="0.05"
+              min="0"
               value={simTaxaCdi}
               onChange={(e) => setSimTaxaCdi(Math.max(0, parseFloat(e.target.value) || 0))}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
             />
           </div>
         </div>
 
-        <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div
+          data-testid="purchase-simulation-result"
+          className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                Veredito Matemático Auditado
-              </span>
-              <h4 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Resultado da simulação</span>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
                 {simResult.verdict === 'PARCELAR' ? (
                   <>
-                    Compensa PARCELAR em {simParcelas}x de{' '}
+                    Parcelar em {simParcelas}x de{' '}
                     <span className="font-mono tabular-nums privacy-val">{fmtBRL(simResult.installmentValue)}</span> e
-                    investir no CDI!
+                    investir no CDI oferece a maior vantagem.
                   </>
                 ) : simResult.verdict === 'A_VISTA' ? (
                   <>
-                    Compensa PAGAR À VISTA por{' '}
-                    <span className="font-mono tabular-nums privacy-val">{fmtBRL(simResult.cashPrice)}</span>!
+                    Pagar à vista por{' '}
+                    <span className="font-mono tabular-nums privacy-val">{fmtBRL(simResult.cashPrice)}</span> oferece a
+                    maior vantagem.
                   </>
                 ) : (
-                  'Empate técnico entre pagar à vista ou parcelar.'
+                  'As duas opções oferecem o mesmo resultado.'
                 )}
-              </h4>
+              </h3>
             </div>
-            <div className="font-mono tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
-              Vantagem real: + {fmtBRL(Math.max(0, Math.abs(simResult.netAdvantageForInstallments)))}
+            <div className="sm:text-right">
+              <span className="block text-xs text-slate-500 dark:text-slate-400">Vantagem estimada</span>
+              <strong className="block mt-1 font-mono tabular-nums text-base text-emerald-700 dark:text-emerald-400 privacy-val">
+                {fmtBRL(Math.max(0, Math.abs(simResult.netAdvantageForInstallments)))}
+              </strong>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 pt-4 border-t border-slate-200/70 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
             <div>
-              Preço à Vista ({simDesconto}%):{' '}
-              <strong className="font-mono tabular-nums privacy-val">{fmtBRL(simResult.cashPrice)}</strong>
+              <span className="block">Preço à vista ({simDesconto}%)</span>
+              <strong className="block mt-1 font-mono tabular-nums privacy-val">{fmtBRL(simResult.cashPrice)}</strong>
             </div>
             <div>
-              Desconto imediato:{' '}
-              <strong className="font-mono tabular-nums privacy-val">{fmtBRL(simResult.immediateDiscountValue)}</strong>
-            </div>
-            <div>
-              Juros ganhos no CDI:{' '}
-              <strong className="font-mono tabular-nums privacy-val">
-                +{fmtBRL(Math.max(0, simResult.totalInterestEarned))}
+              <span className="block">Desconto imediato</span>
+              <strong className="block mt-1 font-mono tabular-nums privacy-val">
+                {fmtBRL(simResult.immediateDiscountValue)}
               </strong>
             </div>
             <div>
-              Desconto de equilíbrio: <strong className="font-mono tabular-nums">{simResult.breakEvenDiscountPct}%</strong>
+              <span className="block">Rendimento no CDI</span>
+              <strong className="block mt-1 font-mono tabular-nums privacy-val">
+                {fmtBRL(Math.max(0, simResult.totalInterestEarned))}
+              </strong>
+            </div>
+            <div>
+              <span className="block">Desconto de equilíbrio</span>
+              <strong className="block mt-1 font-mono tabular-nums">{simResult.breakEvenDiscountPct}%</strong>
             </div>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 };
