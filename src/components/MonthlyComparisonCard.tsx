@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, Minus } from 'lucide-react';
 import { calculateMonthlyExpenseComparison } from '../utils/monthlyComparison';
+import { sumMoney } from '../utils/financeMath';
 import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
 
 interface MonthlyComparisonCardProps {
@@ -27,6 +28,7 @@ export const MonthlyComparisonCard: React.FC<MonthlyComparisonCardProps> = ({
     currentExpenses,
     previousExpenses: state.despesasPorMes[previousCompetencia],
   });
+  const currentMonthTotal = sumMoney(currentExpenses.map((expense) => expense.valor || 0));
 
   if (!comparison) return null;
 
@@ -80,6 +82,24 @@ export const MonthlyComparisonCard: React.FC<MonthlyComparisonCardProps> = ({
             Use as setas de competência no topo para revisar ou registrar o mês anterior. O
             comparativo aparecerá aqui sem alterar seus lançamentos atuais.
           </p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="rounded-lg border border-slate-200 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Despesas de {formatMonthYear(comparison.currentCompetencia)}
+              </p>
+              <p className="privacy-val mt-0.5 font-mono text-lg font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">
+                {fmtBRL(currentMonthTotal)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Lançamentos no mês
+              </p>
+              <p className="mt-0.5 font-mono text-lg font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">
+                {currentExpenses.length}
+              </p>
+            </div>
+          </div>
         </div>
       ) : (
         <>

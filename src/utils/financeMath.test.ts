@@ -16,6 +16,7 @@ import {
   calcularQuintoDiaUtil,
   getNextPaydayInfo,
   calculateSafeDailyAllowance,
+  calculateMonthPaceProjection,
   matchesExpenseOriginBank,
   executeGoalTransfer,
   receiveSalary,
@@ -1470,4 +1471,127 @@ test('normalizeState sanitizes movimentacoes (Bidi, invalid enums, > 500 items) 
   const demo = createDemoSampleState('2026-11');
   assert.ok(demo.movimentacoes.length >= 3 && demo.movimentacoes.length <= 4);
   assert.deepEqual(demo.salariosRecebidosMeses, []);
+});
+
+test('42. calculateMonthPaceProjection projeta o fim do mês com centavos exatos', () => {
+  const result = calculateMonthPaceProjection({
+    competencia: '2026-12',
+    spentToDate: 3000,
+    pendingTotal: 500,
+    totalBanks: 5000,
+    monthlyBudget: 4000,
+    today: new Date(2026, 11, 15),
+  });
+
+  assert.equal(result.daysInMonth, 31);
+  assert.equal(result.daysElapsed, 15);
+  assert.equal(result.daysRemaining, 16);
+  assert.equal(result.dailyPace, 200);
+  assert.equal(result.projectedVariableRemaining, 3200);
+  assert.equal(result.projectedMonthTotal, 6700);
+  assert.equal(result.projectedEndBalance, -1700);
+  assert.equal(result.budgetUsagePct, 167.5);
+  assert.equal(result.periodEndLabel, '31/12');
+  assert.equal(result.status, 'acima_do_orcamento');
+});
+
+test('43. calculateMonthPaceProjection usa apenas compromissos quando ainda não há ritmo', () => {
+  const result = calculateMonthPaceProjection({
+    competencia: '2026-12',
+    spentToDate: 0,
+    pendingTotal: 800,
+    totalBanks: 4000,
+    monthlyBudget: 4000,
+    today: new Date(2026, 11, 7),
+  });
+
+  assert.equal(result.daysElapsed, 7);
+  assert.equal(result.dailyPace, 0);
+  assert.equal(result.projectedVariableRemaining, 0);
+  assert.equal(result.projectedMonthTotal, 800);
+  assert.equal(result.projectedEndBalance, 3200);
+  assert.equal(result.budgetUsagePct, 20);
+  assert.equal(result.status, 'dentro_do_orcamento');
+});
+
+test('44. calculateMonthPaceProjection fecha mês passado e não projeta mês futuro', () => {
+  const past = calculateMonthPaceProjection({
+    competencia: '2026-11',
+    spentToDate: 1000,
+    pendingTotal: 200,
+    totalBanks: 5000,
+    monthlyBudget: 3000,
+    today: new Date(2026, 11, 7),
+  });
+  assert.equal(past.daysElapsed, 30);
+  assert.equal(past.daysRemaining, 0);
+  assert.equal(past.projectedVariableRemaining, 0);
+  assert.equal(past.projectedMonthTotal, 1200);
+  assert.equal(past.projectedEndBalance, 3800);
+  assert.equal(past.status, 'dentro_do_orcamento');
+
+  const future = calculateMonthPaceProjection({
+    competencia: '2027-01',
+    spentToDate: 1000,
+    pendingTotal: 200,
+    totalBanks: 5000,
+    monthlyBudget: 3000,
+    today: new Date(2026, 11, 7),
+  });
+  assert.equal(future.daysElapsed, 0);
+  assert.equal(future.daysRemaining, 31);
+  assert.equal(future.dailyPace, 0);
+  assert.equal(future.projectedMonthTotal, 1200);
+  assert.equal(future.status, 'dentro_do_orcamento');
+});
+
+test('45. calculateMonthPaceProjection classifica atenção acima do orçamento e sem dados', () => {
+  const atencao = calculateMonthPaceProjection({
+    competencia: '2026-12',
+    spentToDate: 1300,
+    pendingTotal: 0,
+    totalBanks: 10000,
+    monthlyBudget: 4000,
+    today: new Date(2026, 11, 10),
+  });
+  assert.equal(atencao.projectedMonthTotal, 4030);
+  assert.equal(atencao.status, 'atencao');
+
+  const semDados = calculateMonthPaceProjection({
+    competencia: '2026-12',
+    spentToDate: 0,
+    pendingTotal: 0,
+    totalBanks: 0,
+    monthlyBudget: 4000,
+    today: new Date(2026, 11, 10),
+  });
+  assert.equal(semDados.status, 'sem_dados');
+  assert.equal(semDados.budgetUsagePct, 0);
+
+  const semOrcamento = calculateMonthPaceProjection({
+    competencia: '2026-12',
+    spentToDate: 0,
+    pendingTotal: 500,
+    totalBanks: 300,
+    monthlyBudget: 0,
+    today: new Date(2026, 11, 10),
+  });
+  assert.equal(semOrcamento.status, 'acima_do_orcamento');
+  assert.equal(semOrcamento.projectedEndBalance, -200);
+});
+
+test('46. calculateMonthPaceProjection usa o mês atual quando a competência é inválida', () => {
+  const result = calculateMonthPaceProjection({
+    competencia: 'mes-invalido',
+    spentToDate: 100,
+    pendingTotal: 0,
+    totalBanks: 1000,
+    monthlyBudget: 1000,
+    today: new Date(2026, 11, 7),
+  });
+
+  assert.equal(result.daysInMonth, 31);
+  assert.equal(result.daysElapsed, 7);
+  assert.equal(result.periodEndLabel, '31/12');
+  assert.equal(result.dailyPace, 14.29);
 });

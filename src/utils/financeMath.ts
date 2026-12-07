@@ -899,6 +899,113 @@ export function calculateSafeDailyAllowance(params: {
   return fromCents(Math.floor(baseCents / days));
 }
 
+export type MonthPaceStatus =
+  | 'sem_dados'
+  | 'dentro_do_orcamento'
+  | 'atencao'
+  | 'acima_do_orcamento';
+
+export interface MonthPaceProjection {
+  /** Dias já decorridos na competência (0 para mês futuro, mês cheio para mês passado). */
+  daysElapsed: number;
+  daysInMonth: number;
+  daysRemaining: number;
+  /** Total de despesas efetivamente pagas até a data de referência. */
+  spentToDate: number;
+  /** Total de contas ainda não pagas na competência. */
+  pendingTotal: number;
+  /** Gasto diário médio observado até a data de referência. */
+  dailyPace: number;
+  /** Projeção do gasto variável para os dias restantes. */
+  projectedVariableRemaining: number;
+  /** Gasto total projetado para o mês (pagos + pendentes + ritmo restante). */
+  projectedMonthTotal: number;
+  /** Saldo estimado no fim do mês (caixa atual menos o gasto projetado). */
+  projectedEndBalance: number;
+  /** Orçamento mensal disponível para gastos (renda menos aportes). */
+  monthlyBudget: number;
+  /** Percentual do orçamento consumido pela projeção. */
+  budgetUsagePct: number;
+  /** Rótulo curto do último dia do mês (ex.: "31/12"). */
+  periodEndLabel: string;
+  status: MonthPaceStatus;
+}
+
+/**
+ * Projeta o fim do mês a partir do ritmo de gastos pagos até a data de referência,
+ * das contas ainda pendentes e do orçamento mensal disponível.
+ *
+ * A estimativa é determinística e conservadora: não considera novas receitas,
+ * apenas o caixa atual, os compromissos já registrados e o ritmo diário observado.
+ */
+export function calculateMonthPaceProjection(params: {
+  competencia: string;
+  spentToDate: number;
+  pendingTotal: number;
+  totalBanks: number;
+  monthlyBudget: number;
+  today?: Date;
+}): MonthPaceProjection {
+  const today =
+    params.today instanceof Date && Number.isFinite(params.today.getTime())
+      ? params.today
+      : new Date();
+  const compMatch = /^(\d{4})-(\d{2})$/.exec(String(params.competencia || '').trim());
+  const year = compMatch ? parseInt(compMatch[1], 10) : today.getFullYear();
+  const month = compMatch ? parseInt(compMatch[2], 10) : today.getMonth() + 1;
+  const safeMonth = month >= 1 && month <= 12 ? month : today.getMonth() + 1;
+  const daysInMonth = new Date(year, safeMonth, 0).getDate();
+  const compKey = `${year}-${String(safeMonth).padStart(2, '0')}`;
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+
+  let daysElapsed: number;
+  if (compKey < todayKey) daysElapsed = daysInMonth;
+  else if (compKey > todayKey) daysElapsed = 0;
+  else daysElapsed = Math.min(daysInMonth, Math.max(1, today.getDate()));
+  const daysRemaining = Math.max(0, daysInMonth - daysElapsed);
+
+  const spentCents = Math.max(0, toCents(params.spentToDate));
+  const pendingCents = Math.max(0, toCents(params.pendingTotal));
+  const banksCents = Math.max(0, toCents(params.totalBanks));
+  const budgetCents = Math.max(0, toCents(params.monthlyBudget));
+
+  const dailyPaceCents = daysElapsed > 0 ? spentCents / daysElapsed : 0;
+  const projectedVariableCents = dailyPaceCents * daysRemaining;
+  const projectedTotalCents = spentCents + pendingCents + projectedVariableCents;
+  const endBalanceCents = banksCents - projectedTotalCents;
+  const budgetUsagePct =
+    budgetCents > 0 ? Math.round((projectedTotalCents / budgetCents) * 1000) / 10 : 0;
+
+  let status: MonthPaceStatus;
+  if (spentCents <= 0 && pendingCents <= 0) {
+    status = 'sem_dados';
+  } else if (budgetCents <= 0) {
+    status = endBalanceCents < 0 ? 'acima_do_orcamento' : 'dentro_do_orcamento';
+  } else if (projectedTotalCents > budgetCents * 1.1) {
+    status = 'acima_do_orcamento';
+  } else if (projectedTotalCents > budgetCents) {
+    status = 'atencao';
+  } else {
+    status = 'dentro_do_orcamento';
+  }
+
+  return {
+    daysElapsed,
+    daysInMonth,
+    daysRemaining,
+    spentToDate: fromCents(spentCents),
+    pendingTotal: fromCents(pendingCents),
+    dailyPace: Math.round(dailyPaceCents) / 100,
+    projectedVariableRemaining: fromCents(Math.round(projectedVariableCents)),
+    projectedMonthTotal: fromCents(Math.round(projectedTotalCents)),
+    projectedEndBalance: fromCents(Math.round(endBalanceCents)),
+    monthlyBudget: fromCents(budgetCents),
+    budgetUsagePct,
+    periodEndLabel: `${String(daysInMonth).padStart(2, '0')}/${String(safeMonth).padStart(2, '0')}`,
+    status,
+  };
+}
+
 export function matchesExpenseOriginBank(bank: BankAccount, expense: ExpenseItem): boolean {
   if (expense.contaOrigemId) return bank.id === expense.contaOrigemId;
   return Boolean(expense.contaOrigem && bank.nome === expense.contaOrigem);

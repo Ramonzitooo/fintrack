@@ -177,7 +177,7 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               <span className="font-mono tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
                 + {fmtBRL(yieldNovoComposto.netMonthly)}/mês líquidos
               </span>
-              <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 block mt-0.5 font-mono tabular-nums privacy-val">
+              <span className="text-[11px] text-emerald-800 dark:text-emerald-300 block mt-0.5 font-mono tabular-nums privacy-val">
                 Bruto: {fmtBRL(yieldNovoComposto.grossMonthly)} ({(taxaCompostaCorreta * 100).toFixed(3)}% a.m.) - IR
               </span>
             </div>
@@ -196,7 +196,7 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
             </div>
             <div className="lg:col-span-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg p-3">
               <span className="text-xs text-slate-600 dark:text-slate-400 block">Comportamento Antigo</span>
-              <span className="font-mono tabular-nums text-sm font-semibold text-rose-600 dark:text-rose-400">
+              <span className="font-mono tabular-nums text-sm font-semibold text-rose-700 dark:text-rose-400">
                 R$ 100 - R$ 150 → R$ 0
               </span>
               <span className="text-[11px] text-slate-600 dark:text-slate-400 block mt-0.5">
@@ -210,7 +210,7 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               <span className="font-mono tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-400">
                 R$ 100 - R$ 150 → -R$ 50
               </span>
-              <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 block mt-0.5">
+              <span className="text-[11px] text-emerald-800 dark:text-emerald-300 block mt-0.5">
                 Ao estornar: -R$ 50 + R$ 150 = R$ 100 exatos
               </span>
             </div>
@@ -244,7 +244,7 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               <span className="font-mono tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
                 {goalMath ? `${goalMath.monthsCompound} meses` : '11 meses'} (+{fmtBRL(goalMath?.totalInterestEarned || 0)} de juros)
               </span>
-              <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 block mt-0.5">
+              <span className="text-[11px] text-emerald-800 dark:text-emerald-300 block mt-0.5">
                 Mostra exatamente quanto os juros aceleram a meta
               </span>
             </div>
@@ -274,7 +274,7 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({ state,
               <span className="font-mono tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
                 Meta: {fmtBRL(fireMath.targetPatrimony)} ({fireMath.yearsToFire ?? '--'} anos)
               </span>
-              <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 block mt-0.5 font-mono tabular-nums privacy-val">
+              <span className="text-[11px] text-emerald-800 dark:text-emerald-300 block mt-0.5 font-mono tabular-nums privacy-val">
                 Renda passiva atual: {fmtBRL(fireMath.currentSafeMonthlyIncome)}/mês
               </span>
             </div>

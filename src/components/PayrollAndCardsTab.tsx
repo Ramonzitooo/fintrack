@@ -145,8 +145,8 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 privacy-val">
               Para o seu Bruto de <strong className="font-mono tabular-nums">{fmtBRL(bruto)}</strong>: INSS oficial estimado em{' '}
-              <strong className="font-mono tabular-nums text-rose-600 dark:text-rose-400">{fmtBRL(officialTaxes.inss)}</strong> · IRRF
-              em <strong className="font-mono tabular-nums text-rose-600 dark:text-rose-400">{fmtBRL(officialTaxes.irrf)}</strong>{' '}
+              <strong className="font-mono tabular-nums text-rose-700 dark:text-rose-400">{fmtBRL(officialTaxes.inss)}</strong> · IRRF
+              em <strong className="font-mono tabular-nums text-rose-700 dark:text-rose-400">{fmtBRL(officialTaxes.irrf)}</strong>{' '}
               (Alíquota efetiva total: {officialTaxes.effectiveTaxRatePct}%).
             </p>
           </div>

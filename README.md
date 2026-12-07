@@ -32,6 +32,7 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 - **Assistente de Bolso**: **Bolso Rápido (1-Toque)** por linguagem natural ou chips de rotina + **FAB Mobile** (`56x56px`), avaliador determinístico **"Posso Comprar Isso Hoje?"** (impacto em Saldo Livre, Diária Segura, Horas de Vida e fôlego do melhor cartão) e resumo das **Últimas Movimentações do Extrato**.
 - **Orçamento 50/30/20 Real**: Classificação automática entre *Essenciais (50%)*, *Estilo de Vida (30%)* e *Investimentos/Futuro (20%)*.
 - **Distribuição Empilhada & Bússola FIRE**: Acompanhamento visual de liquidez livre vs. reservas custodiadas vs. contas pendentes.
+- **Projeção de Fim de Mês & Próximos Pagamentos**: Estimativa determinística do saldo no último dia do mês (ritmo atual + contas pendentes + orçamento disponível) e radar de vencimentos com próximos pagamentos, status e ação rápida.
 
 ### 2. 🏦 Bancos & Custódia de Liquidez
 - **Gestão Multi-Contas (CRUD Inline)**: Contas digitais, correntes, investimentos e dinheiro físico, com edição inline de instituição, modalidade, saldo e remuneração em **% do CDI** (conversão composta exata $(1+i)^{1/12}-1$ com desconto regressivo de IR).
@@ -117,7 +118,7 @@ O **FinTrack** é uma aplicação de planejamento financeiro e gestão patrimoni
 
 ## System Verification
 
-- Run: `npm test` (74 testes unitários TS: 40 `financeMath` + 16 `cryptoVault` + 18 `taxRtcMath`)
+- Run: `npm test` (89 testes unitários TS: 45 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath`)
 - Typecheck: `npm run lint` (`tsc --noEmit` em modo `strict`)
 - Build & Standalone Bundle: `npm run build`
 - Legacy & Integration Suite:
@@ -143,7 +144,7 @@ npm run dev
 # 3. Verificação de tipos TypeScript
 npm run lint
 
-# 4. Executar os 74 testes unitários TS (40 financeMath + 16 cryptoVault + 18 taxRtcMath)
+# 4. Executar os 89 testes unitários TS (45 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
 npm test
 
 # 5. Build de produção e geração do standalone (saída em dist/ e ./app.html)

@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
+import {
+  AppState,
+  fmtBRL,
+  formatMonthYear,
+  getLocalDateKey,
+} from '../utils/storage';
 import { MonthlyComparisonCard } from './MonthlyComparisonCard';
 import {
   addMoney,
@@ -9,10 +14,12 @@ import {
   calculateCreditCardGraceDays,
   calculateFireProjection,
   calculateGoalMonthsCompound,
+  calculateMonthPaceProjection,
   calculateSafeDailyAllowance,
   classifyExpenseDueStatus,
   evaluatePocketPurchase,
   ExpenseItem,
+  type MonthPaceStatus,
   parseQuickExpenseCommand,
   subMoney,
   sumMoney,
@@ -37,6 +44,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  TrendingUp,
   Wallet,
   Zap,
 } from 'lucide-react';
@@ -82,6 +90,13 @@ const QUICK_POCKET_CHIPS: ReadonlyArray<{
   { label: 'Transporte R$ 25', descricao: 'Transporte', valor: 25, categoria: 'Transporte' },
   { label: 'Mercado R$ 100', descricao: 'Mercado', valor: 100, categoria: 'Alimentação' },
 ];
+
+const PACE_STATUS_LABEL: Record<MonthPaceStatus, string> = {
+  sem_dados: 'Aguardando dados',
+  dentro_do_orcamento: 'Dentro do orçamento',
+  atencao: 'Atenção ao ritmo',
+  acima_do_orcamento: 'Acima do orçamento',
+};
 
 function formatLedgerShortDate(iso: string): string {
   const dt = new Date(iso);
@@ -156,6 +171,27 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     sobraPrevistaMes,
     saldoLivre,
     daysRemaining: daysUntilNextPayday,
+  });
+
+  // Projeção de fim de mês: compromissos pendentes + ritmo dos gastos pagos até hoje
+  const hojeISO = getLocalDateKey();
+  const gastosPagosAteHoje = despesasMes.filter((despesa) => {
+    if (!despesa.paga) return false;
+    if (!despesa.dataPagamento) return true;
+    const pagamentoDia = String(despesa.dataPagamento).slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(pagamentoDia) ? pagamentoDia <= hojeISO : true;
+  });
+  const orcamentoMensalGastos = Math.max(
+    0,
+    subMoney(rendaTotalMes, totalAportesPlanejados)
+  );
+  const paceProjection = calculateMonthPaceProjection({
+    competencia: comp,
+    spentToDate: sumMoney(gastosPagosAteHoje.map((despesa) => despesa.valor || 0)),
+    pendingTotal: contasPendentes,
+    totalBanks: totalBancos,
+    monthlyBudget: orcamentoMensalGastos,
+    today: new Date(),
   });
 
   // Distribuição Empilhada (com guarda para estado zerado e clamp [0, 100])
@@ -282,7 +318,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const hasCriticalDueExpenses =
     despesasVencidas.length > 0 || despesasVenceBreve.length > 0;
   const hasOverdueExpenses = despesasVencidas.length > 0;
-  const criticalPreviewItems = [...despesasVencidas, ...despesasVenceBreve].slice(0, 3);
+  const despesasPendentes = despesasMes.filter((d) => !d.paga);
+  const proximosPagamentos = [...despesasPendentes].sort(
+    (a, b) => a.diaVencimento - b.diaVencimento
+  );
+  const hasPendingExpenses = despesasPendentes.length > 0;
+  const upcomingPreviewItems = hasCriticalDueExpenses
+    ? [...despesasVencidas, ...despesasVenceBreve].slice(0, 3)
+    : proximosPagamentos.slice(0, 3);
 
   // Gráfico Donut SVG Nativo de Gastos por Categoria
   const categoryBreakdown = calculateCategoryBreakdown(despesasMes);
@@ -369,6 +412,160 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     });
     setQuickExpenseText('');
   };
+
+  const upcomingPaymentsCard = hasPendingExpenses ? (
+        <section
+          aria-labelledby="critical-due-radar-heading"
+          className={`rounded-2xl border p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+            hasOverdueExpenses
+              ? 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70'
+              : despesasVenceBreve.length > 0
+              ? 'bg-amber-50/80 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/70'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                hasOverdueExpenses
+                  ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
+                  : despesasVenceBreve.length > 0
+                  ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300'
+                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              {hasOverdueExpenses ? (
+                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+              ) : despesasVenceBreve.length > 0 ? (
+                <Clock className="w-5 h-5" aria-hidden="true" />
+              ) : (
+                <Calendar className="w-5 h-5" aria-hidden="true" />
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <h2
+                id="critical-due-radar-heading"
+                className={`text-sm font-bold ${
+                  hasOverdueExpenses
+                    ? 'text-rose-900 dark:text-rose-200'
+                    : despesasVenceBreve.length > 0
+                    ? 'text-amber-900 dark:text-amber-200'
+                    : 'text-slate-900 dark:text-white'
+                }`}
+              >
+                {hasOverdueExpenses
+                  ? 'Atenção: contas vencidas aguardando pagamento'
+                  : despesasVenceBreve.length > 0
+                  ? 'Contas vencendo nos próximos 3 dias'
+                  : 'Próximos pagamentos'}
+              </h2>
+              <p
+                className={`text-xs leading-relaxed ${
+                  hasOverdueExpenses
+                    ? 'text-rose-800 dark:text-rose-200/90'
+                    : despesasVenceBreve.length > 0
+                    ? 'text-amber-800 dark:text-amber-200/90'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {hasOverdueExpenses && (
+                  <span>
+                    <strong>
+                      {despesasVencidas.length}{' '}
+                      {despesasVencidas.length === 1 ? 'conta vencida' : 'contas vencidas'}
+                    </strong>{' '}
+                    somando{' '}
+                    <strong className="font-mono tabular-nums privacy-val">
+                      {fmtBRL(totalVencidas)}
+                    </strong>
+                    {despesasVenceBreve.length > 0 ? ' · ' : '. '}
+                  </span>
+                )}
+                {despesasVenceBreve.length > 0 && (
+                  <span>
+                    <strong>
+                      {despesasVenceBreve.length}{' '}
+                      {despesasVenceBreve.length === 1
+                        ? 'conta vence em breve'
+                        : 'contas vencem em breve'}
+                    </strong>{' '}
+                    somando{' '}
+                    <strong className="font-mono tabular-nums privacy-val">
+                      {fmtBRL(totalVenceBreve)}
+                    </strong>
+                    .{' '}
+                  </span>
+                )}
+                {!hasCriticalDueExpenses && (
+                  <span>
+                    <strong>
+                      {despesasPendentes.length}{' '}
+                      {despesasPendentes.length === 1 ? 'conta a pagar' : 'contas a pagar'}
+                    </strong>{' '}
+                    neste mês, somando{' '}
+                    <strong className="font-mono tabular-nums privacy-val">
+                      {fmtBRL(contasPendentes)}
+                    </strong>
+                    . Os próximos vencimentos aparecem aqui.{' '}
+                  </span>
+                )}
+                {hasOverdueExpenses
+                  ? 'Quite ou atualize o status para evitar juros e multas desnecessárias.'
+                  : despesasVenceBreve.length > 0
+                  ? 'Programe o pagamento para não perder o prazo.'
+                  : 'Acompanhe os vencimentos e mantenha o caixa reservado.'}
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {upcomingPreviewItems.map((item) => {
+                  const status = classifyExpenseDueStatus(item, comp);
+                  const statusLabel =
+                    status === 'vencida'
+                      ? 'Vencida'
+                      : status === 'vence_breve'
+                      ? 'Vence em breve'
+                      : `Dia ${item.diaVencimento}`;
+                  return (
+                    <span
+                      key={item.id}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                        status === 'vencida'
+                          ? 'bg-rose-100/80 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                          : status === 'vence_breve'
+                          ? 'bg-amber-100/80 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                          : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <span>
+                        {item.descricao} · {statusLabel}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums privacy-val">
+                        {fmtBRL(item.valor)}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('despesas')}
+            className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 ${
+              hasOverdueExpenses
+                ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                : despesasVenceBreve.length > 0
+                ? 'bg-amber-900 hover:bg-amber-800 text-white'
+                : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+            }`}
+          >
+            <span>Revisar Contas na Aba Despesas</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        </section>
+  ) : null;
 
   return (
     <div className="space-y-6 xl:grid xl:grid-cols-12 xl:gap-6 xl:space-y-0 xl:[&>*]:col-span-12">
@@ -561,121 +758,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </section>
       )}
 
-      {/* RADAR DE VENCIMENTOS CRÍTICOS (VENCIDAS OU VENCENDO EM ATÉ 3 DIAS) */}
-      {hasCriticalDueExpenses && (
-        <section
-          aria-labelledby="critical-due-radar-heading"
-          className={`rounded-2xl border p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
-            hasOverdueExpenses
-              ? 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70'
-              : 'bg-amber-50/80 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/70'
-          }`}
-        >
-          <div className="flex items-start gap-3">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                hasOverdueExpenses
-                  ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
-                  : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300'
-              }`}
-            >
-              {hasOverdueExpenses ? (
-                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
-              ) : (
-                <Clock className="w-5 h-5" aria-hidden="true" />
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <h2
-                id="critical-due-radar-heading"
-                className={`text-sm font-bold ${
-                  hasOverdueExpenses
-                    ? 'text-rose-900 dark:text-rose-200'
-                    : 'text-amber-900 dark:text-amber-200'
-                }`}
-              >
-                {hasOverdueExpenses
-                  ? 'Atenção: Existem contas vencidas aguardando baixa nesta competência'
-                  : 'Radar de Vencimentos: Contas vencendo nos próximos 3 dias'}
-              </h2>
-              <p
-                className={`text-xs leading-relaxed ${
-                  hasOverdueExpenses
-                    ? 'text-rose-800 dark:text-rose-200/90'
-                    : 'text-amber-800 dark:text-amber-200/90'
-                }`}
-              >
-                {despesasVencidas.length > 0 && (
-                  <span>
-                    <strong>
-                      {despesasVencidas.length}{' '}
-                      {despesasVencidas.length === 1 ? 'conta vencida' : 'contas vencidas'}
-                    </strong>{' '}
-                    somando{' '}
-                    <strong className="font-mono tabular-nums privacy-val">
-                      {fmtBRL(totalVencidas)}
-                    </strong>
-                    {despesasVenceBreve.length > 0 ? ' · ' : '. '}
-                  </span>
-                )}
-                {despesasVenceBreve.length > 0 && (
-                  <span>
-                    <strong>
-                      {despesasVenceBreve.length}{' '}
-                      {despesasVenceBreve.length === 1
-                        ? 'conta vence em breve'
-                        : 'contas vencem em breve'}
-                    </strong>{' '}
-                    somando{' '}
-                    <strong className="font-mono tabular-nums privacy-val">
-                      {fmtBRL(totalVenceBreve)}
-                    </strong>
-                    .{' '}
-                  </span>
-                )}
-                Quite ou atualize o status para evitar juros e multas desnecessárias.
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {criticalPreviewItems.map((item) => {
-                  const status = classifyExpenseDueStatus(item, comp);
-                  return (
-                    <span
-                      key={item.id}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
-                        status === 'vencida'
-                          ? 'bg-rose-100/80 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-                          : 'bg-amber-100/80 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                      }`}
-                    >
-                      <span>
-                        {item.descricao} (dia {item.diaVencimento})
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums privacy-val">
-                        {fmtBRL(item.valor)}
-                      </span>
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('despesas')}
-            className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 ${
-              hasOverdueExpenses
-                ? 'bg-rose-700 hover:bg-rose-800 text-white'
-                : 'bg-amber-900 hover:bg-amber-800 text-white'
-            }`}
-          >
-            <span>Revisar Contas na Aba Despesas</span>
-            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          </button>
-        </section>
-      )}
+      {hasCriticalDueExpenses && upcomingPaymentsCard}
 
       {/* CONTEXTO DE RITMO: DIÁRIA SEGURA ATÉ O PRÓXIMO SALÁRIO */}
       <section
@@ -741,6 +824,107 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
         </div>
       </section>
+
+      {/* PROJEÇÃO DE FIM DE MÊS: RITMO ATUAL + COMPROMISSOS PENDENTES */}
+      <section
+        aria-labelledby="month-pace-heading"
+        className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5"
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              <TrendingUp className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id="month-pace-heading"
+                  className="text-sm font-bold text-slate-900 dark:text-white"
+                >
+                  Projeção para {paceProjection.periodEndLabel}
+                </h2>
+                <span
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                    paceProjection.status === 'acima_do_orcamento'
+                      ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                      : paceProjection.status === 'atencao'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                      : paceProjection.status === 'dentro_do_orcamento'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
+                  }`}
+                >
+                  {PACE_STATUS_LABEL[paceProjection.status]}
+                </span>
+              </div>
+              {paceProjection.status === 'sem_dados' ? (
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  Registre gastos ou contas para projetar o saldo estimado do fim do mês.
+                </p>
+              ) : (
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  No ritmo atual, o saldo estimado no fim do mês é{' '}
+                  <strong
+                    className={`font-mono tabular-nums privacy-val ${
+                      paceProjection.projectedEndBalance < 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    {fmtBRL(paceProjection.projectedEndBalance)}
+                  </strong>
+                  . Gasto projetado de{' '}
+                  <span className="font-mono tabular-nums privacy-val">
+                    {fmtBRL(paceProjection.projectedMonthTotal)}
+                  </span>
+                  {paceProjection.monthlyBudget > 0 && (
+                    <>
+                      {' · '}
+                      <span className="tabular-nums">
+                        {paceProjection.budgetUsagePct.toFixed(1).replace('.', ',')}%
+                      </span>{' '}
+                      do orçamento de{' '}
+                      <span className="font-mono tabular-nums privacy-val">
+                        {fmtBRL(paceProjection.monthlyBudget)}
+                      </span>
+                    </>
+                  )}
+                  . Estimativa com base nos gastos pagos até hoje, nas contas pendentes e no
+                  ritmo diário; não inclui novas receitas.
+                </p>
+              )}
+            </div>
+          </div>
+          {paceProjection.monthlyBudget > 0 && paceProjection.status !== 'sem_dados' && (
+            <div className="flex items-center gap-3 lg:w-72 lg:shrink-0">
+              <div
+                className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+                role="progressbar"
+                aria-label="Uso do orçamento mensal na projeção"
+                aria-valuenow={Math.round(clampPct(paceProjection.budgetUsagePct))}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-300 motion-reduce:transition-none ${
+                    paceProjection.status === 'acima_do_orcamento'
+                      ? 'bg-rose-600 dark:bg-rose-400'
+                      : paceProjection.status === 'atencao'
+                      ? 'bg-amber-500 dark:bg-amber-400'
+                      : 'bg-emerald-600 dark:bg-emerald-400'
+                  }`}
+                  style={{ width: `${clampPct(paceProjection.budgetUsagePct)}%` }}
+                />
+              </div>
+              <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-400">
+                {paceProjection.budgetUsagePct.toFixed(1).replace('.', ',')}%
+              </span>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {!hasCriticalDueExpenses && upcomingPaymentsCard}
 
       {/* INDICADORES FINANCEIROS SECUNDÁRIOS */}
       <section

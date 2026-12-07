@@ -63,12 +63,9 @@ import {
   VaultSessionConfig,
 } from './utils/cryptoVault';
 import { OverviewTab } from './components/OverviewTab';
-import { BanksTab, GoalsTab } from './components/BanksAndGoalsTab';
-import { PayrollTab, CardsTab } from './components/PayrollAndCardsTab';
-import {
-  ExpensesTab,
-  type ExpenseCategoryFilter,
-  type ExpenseStatusFilter,
+import type {
+  ExpenseCategoryFilter,
+  ExpenseStatusFilter,
 } from './components/ExpensesTab';
 import { ActiveModalType, AppModals, QuickEditConfig } from './components/AppModals';
 import { MobilePrimaryNav } from './components/MobilePrimaryNav';
@@ -85,6 +82,31 @@ const AuditDiagnosticView = lazy(() =>
   import('./components/AuditDiagnosticView').then((m) => ({ default: m.AuditDiagnosticView }))
 );
 const TaxRtcTab = lazy(() => import('./components/TaxRtcTab'));
+const BanksTab = lazy(() =>
+  import('./components/BanksAndGoalsTab').then((m) => ({ default: m.BanksTab }))
+);
+const GoalsTab = lazy(() =>
+  import('./components/BanksAndGoalsTab').then((m) => ({ default: m.GoalsTab }))
+);
+const PayrollTab = lazy(() =>
+  import('./components/PayrollAndCardsTab').then((m) => ({ default: m.PayrollTab }))
+);
+const CardsTab = lazy(() =>
+  import('./components/PayrollAndCardsTab').then((m) => ({ default: m.CardsTab }))
+);
+const ExpensesTab = lazy(() =>
+  import('./components/ExpensesTab').then((m) => ({ default: m.ExpensesTab }))
+);
+
+const TabLoadingFallback: React.FC<{ label: string }> = ({ label }) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="flex min-h-[280px] items-center justify-center rounded-2xl border border-slate-200 bg-white text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
+  >
+    Carregando {label}...
+  </div>
+);
 import {
   Eye,
   EyeOff,
@@ -1975,7 +1997,7 @@ export default function App() {
             className="hidden xl:mt-6 xl:flex xl:w-full xl:flex-col xl:items-stretch xl:gap-5"
           >
             {desktopNavGroups.map((group) => (
-              <div key={group.label} role="group" aria-label={group.label} className="space-y-1">
+              <div key={group.label} className="space-y-1">
                 <p
                   aria-hidden="true"
                   className="px-3 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400"
@@ -2333,52 +2355,57 @@ export default function App() {
         )}
 
         {activeTab === 'bancos' && (
-          <BanksTab
-            state={state}
-            onOpenNewBank={() => setActiveModal('newBank')}
-            onOpenPixTransfer={() => setActiveModal('pixTransfer')}
-            onAdjustBankBalance={handleAdjustBankBalance}
-            onUpdateBank={handleUpdateBank}
-            onDeleteBank={handleDeleteBank}
-            onUpdateCdiRate={(newRate) =>
-              setState((prev) => ({
-                ...prev,
-                configuracoes: { ...prev.configuracoes, taxaCdiAnual: newRate },
-              }))
-            }
-          />
+          <Suspense fallback={<TabLoadingFallback label="contas e saldos" />}>
+            <BanksTab
+              state={state}
+              onOpenNewBank={() => setActiveModal('newBank')}
+              onOpenPixTransfer={() => setActiveModal('pixTransfer')}
+              onAdjustBankBalance={handleAdjustBankBalance}
+              onUpdateBank={handleUpdateBank}
+              onDeleteBank={handleDeleteBank}
+              onUpdateCdiRate={(newRate) =>
+                setState((prev) => ({
+                  ...prev,
+                  configuracoes: { ...prev.configuracoes, taxaCdiAnual: newRate },
+                }))
+              }
+            />
+          </Suspense>
         )}
 
         {activeTab === 'caixinhas' && (
-          <GoalsTab
-            state={state}
-            onOpenNewGoal={() => setActiveModal('newGoal')}
-            onOpenFireModal={() => setActiveModal('fireConfig')}
-            onOpenAporteModal={(cxId) => {
-              setSelectedId(cxId);
-              setActiveModal('aporteGoal');
-            }}
-            onOpenWithdrawModal={(cxId) => {
-              setSelectedId(cxId);
-              setActiveModal('withdrawGoal');
-            }}
-            onUpdateGoal={handleUpdateGoal}
-            onDeleteGoal={handleDeleteGoal}
-            onUpdateFireParams={(swrPct, realReturnPct) =>
-              setState((prev) => ({
-                ...prev,
-                configuracoes: {
-                  ...prev.configuracoes,
-                  swrAnualPct: swrPct,
-                  jurosReaisAnualPct: realReturnPct,
-                },
-              }))
-            }
-          />
+          <Suspense fallback={<TabLoadingFallback label="caixinhas e metas" />}>
+            <GoalsTab
+              state={state}
+              onOpenNewGoal={() => setActiveModal('newGoal')}
+              onOpenFireModal={() => setActiveModal('fireConfig')}
+              onOpenAporteModal={(cxId) => {
+                setSelectedId(cxId);
+                setActiveModal('aporteGoal');
+              }}
+              onOpenWithdrawModal={(cxId) => {
+                setSelectedId(cxId);
+                setActiveModal('withdrawGoal');
+              }}
+              onUpdateGoal={handleUpdateGoal}
+              onDeleteGoal={handleDeleteGoal}
+              onUpdateFireParams={(swrPct, realReturnPct) =>
+                setState((prev) => ({
+                  ...prev,
+                  configuracoes: {
+                    ...prev.configuracoes,
+                    swrAnualPct: swrPct,
+                    jurosReaisAnualPct: realReturnPct,
+                  },
+                }))
+              }
+            />
+          </Suspense>
         )}
 
         {activeTab === 'contracheque' && (
-          <PayrollTab
+          <Suspense fallback={<TabLoadingFallback label="contracheque" />}>
+            <PayrollTab
             state={state}
             onAddProvento={handleAddProvento}
             onUpdateProvento={handleUpdateProvento}
@@ -2438,11 +2465,13 @@ export default function App() {
                 setState((prev) => ({ ...prev, historicoContracheques: snapshotHistorico }));
               });
             }}
-          />
+            />
+          </Suspense>
         )}
 
         {activeTab === 'cartoes' && (
-          <CardsTab
+          <Suspense fallback={<TabLoadingFallback label="cartões de crédito" />}>
+            <CardsTab
             state={state}
             onOpenNewCard={() => setActiveModal('newCard')}
             onUpdateCard={handleUpdateCard}
@@ -2472,11 +2501,13 @@ export default function App() {
                 setState((prev) => ({ ...prev, cartoes: snapshotCartoes }));
               });
             }}
-          />
+            />
+          </Suspense>
         )}
 
         {activeTab === 'despesas' && (
-          <ExpensesTab
+          <Suspense fallback={<TabLoadingFallback label="despesas" />}>
+            <ExpensesTab
             state={state}
             statusFilter={expenseStatusFilter}
             setStatusFilter={setExpenseStatusFilter}
@@ -2581,7 +2612,8 @@ export default function App() {
               });
             }}
             onQuickPocketExpense={handleQuickPocketExpense}
-          />
+            />
+          </Suspense>
         )}
 
         {activeTab === 'impostos' && (
@@ -2835,7 +2867,7 @@ export default function App() {
                     toast.onUndo?.();
                     setToast(null);
                   }}
-                  className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer shrink-0"
+                  className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer shrink-0"
                 >
                   Desfazer
                 </button>

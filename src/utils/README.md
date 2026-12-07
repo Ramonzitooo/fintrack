@@ -23,6 +23,7 @@ Deterministic financial mathematics engine, gesture physics helpers, and local s
 - `[src/utils/financeMath.ts:calculateFireProjection]`: Computes FIRE `targetPatrimony`, `currentSafeMonthlyIncome`, `yearsToFire`, `monthsToFire`, `yearsSavedWithExtra100`, and `progressPct`.
 - `[src/utils/financeMath.ts:isEssentialCategory]`: Classifies an `ExpenseItem` category or `naturezaOverride` as essential (`true`) or lifestyle (`false`).
 - `[src/utils/financeMath.ts:calculateBudget503020]`: Computes 50/30/20 budget breakdown totals and percentages (`essentials`, `lifestyle`, `investments`, `unallocatedMargin`).
+- `[src/utils/financeMath.ts:calculateMonthPaceProjection]`: Projects end-of-month balance from paid-to-date expenses, pending bills, current daily pace and the monthly spending budget; returns `projectedMonthTotal`, `projectedEndBalance`, `budgetUsagePct` and a `status` (`'sem_dados' | 'dentro_do_orcamento' | 'atencao' | 'acima_do_orcamento'`).
 - `[src/utils/financeMath.ts:applyExpensePaymentToAccount]`: Subtracts a non-negative expense amount from a bank account balance rounded to 2 decimal places.
 - `[src/utils/financeMath.ts:refundExpensePaymentToAccount]`: Adds a non-negative expense amount back to a bank account balance rounded to 2 decimal places.
 - `[src/utils/financeMath.ts:calculateCreditCardGraceDays]`: Computes `daysToPay` and `statusLabel` (`'Melhor Janela'` | `'Prazo Médio'` | `'Fatura Quase Fechando'`) for a credit card purchase.

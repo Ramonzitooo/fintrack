@@ -156,23 +156,121 @@ export const BanksTab: React.FC<BanksViewProps> = ({
   });
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
+    <div className="space-y-6 xl:space-y-8">
+      <section aria-labelledby="banks-heading" className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
-              Contas Bancárias & Custódia de Liquidez
+            <h1
+              id="banks-heading"
+              className="text-2xl xl:text-[28px] leading-tight font-bold tracking-tight text-slate-900 dark:text-white"
+            >
+              Contas e saldos
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Acompanhe quanto tem em cada instituição, o rendimento composto líquido de IR e transfira saldos via Pix.
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Acompanhe saldos, rendimentos e transferências entre contas.
             </p>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex flex-col sm:items-end gap-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={onOpenPixTransfer}
+                disabled={state.bancos.length < 2}
+                aria-describedby={state.bancos.length < 2 ? 'banks-transfer-hint' : undefined}
+                title={
+                  state.bancos.length < 2
+                    ? 'Cadastre pelo menos duas contas para transferir saldos entre elas.'
+                    : undefined
+                }
+                className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeftRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Transferir entre contas</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenNewBank}
+                className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Nova conta</span>
+              </button>
+            </div>
+            {state.bancos.length < 2 && (
+              <p
+                id="banks-transfer-hint"
+                className="text-xs text-slate-500 dark:text-slate-400"
+              >
+                Cadastre pelo menos duas contas para transferir saldos entre elas.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Resumo de Liquidez e Parâmetro de Rendimento */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            <div className="lg:col-span-4 p-5 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 flex flex-col justify-center">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                Saldo total
+              </span>
+              <div className="mt-1.5 font-mono tabular-nums text-2xl xl:text-3xl font-bold tracking-tight text-slate-900 dark:text-white privacy-val">
+                {fmtBRL(totalBancos)}
+              </div>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mt-1 block tabular-nums">
+                {state.bancos.length}{' '}
+                {state.bancos.length === 1 ? 'conta cadastrada' : 'contas cadastradas'}
+              </span>
+            </div>
+
+            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800">
+              <div className="p-5 min-w-0">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                  Rendendo no CDI
+                </span>
+                <div className="mt-1.5 font-mono tabular-nums text-base xl:text-lg font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
+                  {fmtBRL(totalRendendo)}
+                </div>
+                <span className="text-xs text-slate-500 dark:text-slate-400 mt-1 block tabular-nums">
+                  {pctRendendo}% do saldo total
+                </span>
+              </div>
+
+              <div className="p-5 min-w-0">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                  Saldo sem rendimento
+                </span>
+                <div className="mt-1.5 font-mono tabular-nums text-base xl:text-lg font-bold text-slate-700 dark:text-slate-200 privacy-val">
+                  {fmtBRL(totalParado)}
+                </div>
+                <span className="text-xs text-slate-500 dark:text-slate-400 mt-1 block">
+                  Sem remuneração automática
+                </span>
+              </div>
+
+              <div className="p-5 min-w-0">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                  Rendimento líquido estimado
+                </span>
+                <div className="mt-1.5 font-mono tabular-nums text-base xl:text-lg font-bold text-sky-700 dark:text-sky-400 privacy-val">
+                  + {fmtBRL(rendimentoLiquidoMes)}/mês
+                </div>
+                <span className="text-xs text-slate-500 dark:text-slate-400 mt-1 block font-mono tabular-nums privacy-val">
+                  Bruto: +{fmtBRL(rendimentoBrutoMes)}/mês
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-5 py-3 bg-slate-50/80 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Estimativa mensal baseada nos saldos atuais, na taxa CDI informada e no desconto estimado de 17,5% de IR.
+            </p>
             <label
               htmlFor="banks-cdi-anual-input"
-              className="min-h-[44px] flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs"
+              className="min-h-[48px] sm:min-h-[44px] inline-flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs shrink-0 self-start sm:self-auto"
             >
-              <span className="text-slate-600 dark:text-slate-400 font-medium">CDI Anual:</span>
+              <span className="text-slate-600 dark:text-slate-400 font-medium">CDI anual:</span>
               <input
                 id="banks-cdi-anual-input"
                 type="number"
@@ -184,84 +282,28 @@ export const BanksTab: React.FC<BanksViewProps> = ({
               />
               <span className="text-slate-600 dark:text-slate-400">% a.a.</span>
             </label>
-            <button
-              type="button"
-              onClick={onOpenPixTransfer}
-              disabled={state.bancos.length < 2}
-              title={
-                state.bancos.length < 2
-                  ? 'Cadastre ao menos 2 contas para transferir saldos entre instituições'
-                  : undefined
-              }
-              className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Transferir via Pix</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenNewBank}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Cadastrar Conta</span>
-            </button>
           </div>
         </div>
+      </section>
 
-        {/* KPIs de Liquidez */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Total Geral em Contas
-            </span>
-            <div className="mt-1.5 font-mono tabular-nums text-xl font-bold text-slate-900 dark:text-white privacy-val">
-              {fmtBRL(totalBancos)}
-            </div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mt-1 block tabular-nums">
-              Soma de {state.bancos.length}{' '}
-              {state.bancos.length === 1 ? 'instituição' : 'instituições'}
-            </span>
-          </div>
-
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Dinheiro Rendendo (CDI)
-            </span>
-            <div className="mt-1.5 font-mono tabular-nums text-xl font-bold text-emerald-700 dark:text-emerald-400 privacy-val">
-              {fmtBRL(totalRendendo)}
-            </div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mt-1 block tabular-nums">
-              {pctRendendo}% do saldo bancário ativo
-            </span>
-          </div>
-
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Dinheiro Parado (0%)
-            </span>
-            <div className="mt-1.5 font-mono tabular-nums text-xl font-bold text-slate-600 dark:text-slate-300 privacy-val">
-              {fmtBRL(totalParado)}
-            </div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mt-1 block">
-              Sem remuneração automática
-            </span>
-          </div>
-
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Rendimento Composto Líquido
-            </span>
-            <div className="mt-1.5 font-mono tabular-nums text-xl font-bold text-sky-700 dark:text-sky-400 privacy-val">
-              + {fmtBRL(rendimentoLiquidoMes)}/mês
-            </div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mt-1 block font-mono tabular-nums privacy-val">
-              Bruto: +{fmtBRL(rendimentoBrutoMes)}/mês (IR descontado)
-            </span>
-          </div>
+      {/* Lista de Contas Cadastradas */}
+      <section
+        aria-labelledby="banks-accounts-heading"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
+      >
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h2
+            id="banks-accounts-heading"
+            className="text-lg leading-7 font-bold text-slate-900 dark:text-white"
+          >
+            Contas cadastradas
+          </h2>
+          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            {state.bancos.length}{' '}
+            {state.bancos.length === 1 ? 'instituição' : 'instituições'}
+          </span>
         </div>
 
-        {/* Lista de Contas ou Empty State Construtivo */}
         {state.bancos.length === 0 ? (
           <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center flex flex-col items-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
@@ -269,23 +311,26 @@ export const BanksTab: React.FC<BanksViewProps> = ({
             </div>
             <div className="space-y-1 max-w-md">
               <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Nenhuma conta bancária cadastrada
+                Nenhuma conta cadastrada
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Adicione suas contas correntes, contas digitais remuneradas, corretoras ou dinheiro em espécie para apurar seu Saldo Livre Real e projetar seus rendimentos mensais no CDI.
+                Adicione suas contas correntes, contas digitais, corretoras ou dinheiro em espécie para acompanhar seus saldos e estimar rendimentos no CDI.
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenNewBank}
-              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Cadastrar Primeira Conta</span>
+              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Nova conta</span>
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+          <ul
+            aria-label="Lista de contas cadastradas"
+            className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800"
+          >
             {state.bancos.map((b) => {
               const fatia =
                 totalBancos > 0
@@ -296,209 +341,217 @@ export const BanksTab: React.FC<BanksViewProps> = ({
                 : { grossMonthly: 0, netMonthly: 0 };
 
               return (
-                <div key={b.id} className="py-4 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
-                          {b.nome}
-                        </span>
-                        <span className="text-slate-600 dark:text-slate-400" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="text-xs text-slate-600 dark:text-slate-400">{b.tipo}</span>
-                        <span className="text-slate-600 dark:text-slate-400" aria-hidden="true">
-                          ·
-                        </span>
+                <li key={b.id} className="py-4">
+                  <article aria-labelledby={`bank-name-${b.id}`} className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3
+                            id={`bank-name-${b.id}`}
+                            className="text-sm leading-5 font-bold text-slate-900 dark:text-white"
+                          >
+                            {b.nome}
+                          </h3>
+                          <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-xs text-slate-600 dark:text-slate-400">{b.tipo}</span>
+                          <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">
+                            ·
+                          </span>
+                          <span
+                            className={`text-xs font-semibold ${
+                              b.rendeJuros
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {b.rendeJuros
+                              ? `Rende ${b.pctCDI ?? 100}% do CDI`
+                              : 'Sem rendimento automático'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                          Participação: <strong className="tabular-nums">{fatia}%</strong> ·{' '}
+                          {b.rendeJuros ? (
+                            <span className="font-mono tabular-nums privacy-val">
+                              Rendimento líquido estimado: + {fmtBRL(yieldInfo.netMonthly)}/mês
+                              (Bruto: + {fmtBRL(yieldInfo.grossMonthly)})
+                            </span>
+                          ) : (
+                            'Disponível para uso imediato'
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-3 flex-wrap">
                         <span
-                          className={`text-xs font-semibold ${
-                            b.rendeJuros
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-slate-600 dark:text-slate-400'
+                          className={`font-mono tabular-nums text-lg font-bold privacy-val ${
+                            b.saldo < 0
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-slate-900 dark:text-white'
                           }`}
                         >
-                          {b.rendeJuros
-                            ? `Rende ${b.pctCDI ?? 100}% do CDI`
-                            : '0% CDI (Saldo Estático)'}
+                          {fmtBRL(b.saldo)}
                         </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => onAdjustBankBalance(b.id)}
+                            aria-label={`Ajustar saldo de ${b.nome}`}
+                            className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer inline-flex items-center justify-center"
+                          >
+                            Ajustar saldo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              editingBankId === b.id ? setEditingBankId(null) : startEditBank(b)
+                            }
+                            aria-label={`Editar conta ${b.nome}`}
+                            title={`Editar conta ${b.nome}`}
+                            className="min-h-[48px] min-w-[48px] sm:min-h-[44px] sm:min-w-[44px] xl:w-11 px-3 xl:px-0 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                          >
+                            <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span className="xl:hidden">Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteBank(b.id)}
+                            aria-label={`Remover conta ${b.nome}`}
+                            title={`Remover conta ${b.nome}`}
+                            className="min-h-[48px] min-w-[48px] sm:min-h-[44px] sm:min-w-[44px] xl:w-11 p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer inline-flex items-center justify-center"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        Participação: <strong className="tabular-nums">{fatia}%</strong> ·{' '}
-                        {b.rendeJuros ? (
-                          <span className="font-mono tabular-nums privacy-val">
-                            Rendimento líquido estimado: + {fmtBRL(yieldInfo.netMonthly)}/mês
-                            (Bruto: + {fmtBRL(yieldInfo.grossMonthly)})
-                          </span>
-                        ) : (
-                          'Disponível para giro imediato ou espécie'
-                        )}
-                      </p>
                     </div>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-4 flex-wrap">
-                      <span
-                        className={`font-mono tabular-nums text-lg font-bold privacy-val ${
-                          b.saldo < 0
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : 'text-slate-900 dark:text-white'
-                        }`}
+                    {editingBankId === b.id && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSaveBank(b);
+                        }}
+                        className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-3"
                       >
-                        {fmtBRL(b.saldo)}
-                      </span>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            editingBankId === b.id ? setEditingBankId(null) : startEditBank(b)
-                          }
-                          aria-label={`Editar conta ${b.nome}`}
-                          className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
-                        >
-                          <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>Editar Conta</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onAdjustBankBalance(b.id)}
-                          className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer inline-flex items-center justify-center"
-                        >
-                          Ajustar Saldo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteBank(b.id)}
-                          aria-label={`Remover conta ${b.nome}`}
-                          className="min-h-[44px] min-w-[44px] p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer inline-flex items-center justify-center"
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {editingBankId === b.id && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleSaveBank(b);
-                      }}
-                      className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-3"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-                        <div>
-                          <label
-                            htmlFor={`edit-bank-name-${b.id}`}
-                            className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
-                          >
-                            Nome da Conta
-                          </label>
-                          <input
-                            id={`edit-bank-name-${b.id}`}
-                            type="text"
-                            value={editBankName}
-                            onChange={(e) => {
-                              setEditBankName(e.target.value);
-                              if (editBankError) setEditBankError(null);
-                            }}
-                            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor={`edit-bank-type-${b.id}`}
-                            className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
-                          >
-                            Modalidade
-                          </label>
-                          <select
-                            id={`edit-bank-type-${b.id}`}
-                            value={editBankType}
-                            onChange={(e) => setEditBankType(e.target.value as BankAccount['tipo'])}
-                            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
-                          >
-                            <option value="Conta Digital">Conta Digital</option>
-                            <option value="Conta Corrente">Conta Corrente</option>
-                            <option value="Investimento">Investimento</option>
-                            <option value="Dinheiro Físico">Dinheiro Físico</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor={`edit-bank-cdi-${b.id}`}
-                            className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
-                          >
-                            % do CDI
-                          </label>
-                          <input
-                            id={`edit-bank-cdi-${b.id}`}
-                            type="number"
-                            step="1"
-                            min="0"
-                            disabled={!editBankRende}
-                            value={editBankRende ? editBankPctCdi : '0'}
-                            onChange={(e) => {
-                              setEditBankPctCdi(e.target.value);
-                              if (editBankError) setEditBankError(null);
-                            }}
-                            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-50"
-                          />
-                        </div>
-
-                        <div className="flex items-center min-h-[44px]">
-                          <label
-                            htmlFor={`edit-bank-rende-${b.id}`}
-                            className="min-h-[44px] inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
-                          >
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                          <div>
+                            <label
+                              htmlFor={`edit-bank-name-${b.id}`}
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                            >
+                              Nome da Conta
+                            </label>
                             <input
-                              id={`edit-bank-rende-${b.id}`}
-                              type="checkbox"
-                              checked={editBankRende}
-                              onChange={(e) => setEditBankRende(e.target.checked)}
-                              className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                              id={`edit-bank-name-${b.id}`}
+                              type="text"
+                              value={editBankName}
+                              onChange={(e) => {
+                                setEditBankName(e.target.value);
+                                if (editBankError) setEditBankError(null);
+                              }}
+                              className="w-full min-h-[48px] sm:min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                             />
-                            <span>Rende juros (CDI)</span>
-                          </label>
-                        </div>
-                      </div>
+                          </div>
 
-                      {editBankError && (
-                        <div
-                          role="alert"
-                          className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2"
-                        >
-                          <AlertTriangle
-                            className="w-4 h-4 shrink-0 mt-0.5"
-                            aria-hidden="true"
-                          />
-                          <span>{editBankError}</span>
-                        </div>
-                      )}
+                          <div>
+                            <label
+                              htmlFor={`edit-bank-type-${b.id}`}
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                            >
+                              Modalidade
+                            </label>
+                            <select
+                              id={`edit-bank-type-${b.id}`}
+                              value={editBankType}
+                              onChange={(e) => setEditBankType(e.target.value as BankAccount['tipo'])}
+                              className="w-full min-h-[48px] sm:min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                            >
+                              <option value="Conta Digital">Conta Digital</option>
+                              <option value="Conta Corrente">Conta Corrente</option>
+                              <option value="Investimento">Investimento</option>
+                              <option value="Dinheiro Físico">Dinheiro Físico</option>
+                            </select>
+                          </div>
 
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setEditingBankId(null)}
-                          className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          Cancelar Edição
-                        </button>
-                        <button
-                          type="submit"
-                          className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
-                        >
-                          Salvar Conta
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
+                          <div>
+                            <label
+                              htmlFor={`edit-bank-cdi-${b.id}`}
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                            >
+                              % do CDI
+                            </label>
+                            <input
+                              id={`edit-bank-cdi-${b.id}`}
+                              type="number"
+                              step="1"
+                              min="0"
+                              disabled={!editBankRende}
+                              value={editBankRende ? editBankPctCdi : '0'}
+                              onChange={(e) => {
+                                setEditBankPctCdi(e.target.value);
+                                if (editBankError) setEditBankError(null);
+                              }}
+                              className="w-full min-h-[48px] sm:min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-50"
+                            />
+                          </div>
+
+                          <div className="flex items-center min-h-[48px] sm:min-h-[44px]">
+                            <label
+                              htmlFor={`edit-bank-rende-${b.id}`}
+                              className="min-h-[48px] sm:min-h-[44px] inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+                            >
+                              <input
+                                id={`edit-bank-rende-${b.id}`}
+                                type="checkbox"
+                                checked={editBankRende}
+                                onChange={(e) => setEditBankRende(e.target.checked)}
+                                className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                              />
+                              <span>Rende juros (CDI)</span>
+                            </label>
+                          </div>
+                        </div>
+
+                        {editBankError && (
+                          <div
+                            role="alert"
+                            className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2"
+                          >
+                            <AlertTriangle
+                              className="w-4 h-4 shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>{editBankError}</span>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingBankId(null)}
+                            className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            Cancelar Edição
+                          </button>
+                          <button
+                            type="submit"
+                            className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Salvar Conta
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </article>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-      </div>
+      </section>
 
       {/* EXTRATO DE MOVIMENTAÇÕES RECENTES */}
       <section
@@ -507,22 +560,26 @@ export const BanksTab: React.FC<BanksViewProps> = ({
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
               <History className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Histórico Auditável Local</span>
+              <span>Registro local</span>
             </div>
             <h2
               id="banks-ledger-heading"
               className="text-lg font-bold text-slate-900 dark:text-white mt-0.5"
             >
-              Extrato de Movimentações Recentes
+              Extrato de movimentações
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Registro automático de pagamentos, estornos, salários, transferências Pix e aportes em caixinhas.
+              Pagamentos, estornos, salários, transferências e aportes registrados no aplicativo.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar movimentações do extrato">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filtrar movimentações do extrato"
+          >
             {(
               [
                 { id: 'all', label: `Todas (${allLedgerEntries.length})` },
@@ -547,7 +604,7 @@ export const BanksTab: React.FC<BanksViewProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setLedgerFilter(pill.id)}
-                  className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[48px] sm:min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     active
                       ? 'bg-emerald-700 text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -570,26 +627,26 @@ export const BanksTab: React.FC<BanksViewProps> = ({
                 Nenhuma movimentação registrada ainda
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Cada pagamento de despesa, transferência Pix, recebimento de salário ou aporte em caixinha aparecerá automaticamente aqui para conferência do seu extrato.
+                Cada pagamento de despesa, transferência entre contas, recebimento de salário ou aporte em meta aparecerá aqui para conferência.
               </p>
             </div>
             {state.bancos.length >= 2 ? (
               <button
                 type="button"
                 onClick={onOpenPixTransfer}
-                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Transferir via Pix</span>
+                <span>Transferir entre contas</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onOpenNewBank}
-                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Cadastrar Conta Bancária</span>
+                <span>Nova conta</span>
               </button>
             )}
           </div>
@@ -601,18 +658,21 @@ export const BanksTab: React.FC<BanksViewProps> = ({
             <button
               type="button"
               onClick={() => setLedgerFilter('all')}
-              className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
-              Limpar Filtro do Extrato
+              Limpar filtro
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+          <ul
+            aria-label="Movimentações registradas"
+            className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800"
+          >
             {filteredLedgerEntries.slice(0, 50).map((entry) => {
               const isIn = entry.direcao === 'entrada';
               const isOut = entry.direcao === 'saida';
               return (
-                <div
+                <li
                   key={entry.id}
                   className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                 >
@@ -670,10 +730,10 @@ export const BanksTab: React.FC<BanksViewProps> = ({
                     {isIn ? '+' : isOut ? '-' : ''}
                     {fmtBRL(entry.valor)}
                   </span>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </section>
     </div>

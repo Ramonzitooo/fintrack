@@ -33,7 +33,7 @@ A aplicação opera em duas frentes interoperáveis:
 │ • Versão Legado:   HTML5 + CSS3 + JS Vanilla autocontido (app.html)    │
 │ • Armazenamento:   Web Storage (localStorage) + Cofre AES-256-GCM      │
 │ • PWA & Blindagem: Offline-First (Service Worker + CSP + zero fontes externas) │
-│ • Testes & CI/CD:  Node.js Native Test Suite (74 testes unitários TS: 40 financeMath + 16 cryptoVault + 18 taxRtcMath + 6 suítes legado) │
+│ • Testes & CI/CD:  Node.js Native Test Suite (89 testes unitários TS: 45 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath + 6 suítes legado) │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
