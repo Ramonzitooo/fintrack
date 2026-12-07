@@ -77,7 +77,7 @@ ${cssContent}
   </head>
   <body>
     <div id="root"></div>
-    <script>
+    <script type="module">
 ${jsContent}
     </script>
   </body>
