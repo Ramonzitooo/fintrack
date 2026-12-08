@@ -7,6 +7,7 @@ import {
   ExpenseItem,
   ExtraIncomeItem,
   isEssentialCategory,
+  parseDecimalBR,
   simulateDebtPayoff,
   subMoney,
   sumMoney,
@@ -238,9 +239,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
 
   const handleSaveDebt = (debt: DebtItem) => {
     const nome = editDebtName.trim();
-    const saldoDevedor = parseFloat(editDebtBalance);
-    const taxaJurosMensal = parseFloat(editDebtRate);
-    const parcelaMinima = editDebtMin.trim() ? parseFloat(editDebtMin) : 0;
+    const saldoDevedor = parseDecimalBR(editDebtBalance);
+    const taxaJurosMensal = parseDecimalBR(editDebtRate);
+    const parcelaMinima = editDebtMin.trim() ? parseDecimalBR(editDebtMin) : 0;
 
     if (!nome) {
       setEditDebtError(
@@ -1011,7 +1012,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
           onSubmit={(e) => {
             e.preventDefault();
             const desc = extraDesc.trim();
-            const val = parseFloat(extraVal);
+            const val = parseDecimalBR(extraVal);
             if (!desc) {
               setExtraFormError(
                 'Não foi possível adicionar a receita extra. A descrição está em branco. Informe a origem do valor (ex: Freelance, Reembolso) e tente novamente.'
@@ -1062,15 +1063,17 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               </label>
               <input
                 id="extra-income-val"
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe o valor da receita, ex.: 450,00"
                 min="0"
                 value={extraVal}
                 onChange={(e) => {
                   setExtraVal(e.target.value);
                   if (extraFormError) setExtraFormError(null);
                 }}
-                placeholder="450.00"
+                placeholder="450,00"
                 className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
               />
             </div>
@@ -1221,9 +1224,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
           onSubmit={(e) => {
             e.preventDefault();
             const nome = newDebtName.trim();
-            const saldo = parseFloat(newDebtBalance);
-            const taxa = parseFloat(newDebtRate);
-            const parcelaMin = newDebtMin.trim() ? parseFloat(newDebtMin) : 0;
+            const saldo = parseDecimalBR(newDebtBalance);
+            const taxa = parseDecimalBR(newDebtRate);
+            const parcelaMin = newDebtMin.trim() ? parseDecimalBR(newDebtMin) : 0;
 
             if (!nome) {
               setDebtFormError(
@@ -1287,14 +1290,16 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               </label>
               <input
                 id="debt-balance"
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe o saldo devedor, ex.: 2500,00"
                 value={newDebtBalance}
                 onChange={(e) => {
                   setNewDebtBalance(e.target.value);
                   if (debtFormError) setDebtFormError(null);
                 }}
-                placeholder="2500.00"
+                placeholder="2.500,00"
                 className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
               />
             </div>
@@ -1304,14 +1309,16 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               </label>
               <input
                 id="debt-rate"
-                type="number"
-                step="0.1"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe a taxa mensal, ex.: 4,5"
                 value={newDebtRate}
                 onChange={(e) => {
                   setNewDebtRate(e.target.value);
                   if (debtFormError) setDebtFormError(null);
                 }}
-                placeholder="4.5"
+                placeholder="4,5"
                 className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
               />
             </div>
@@ -1321,14 +1328,16 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               </label>
               <input
                 id="debt-min"
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe a parcela mínima, ex.: 150,00"
                 value={newDebtMin}
                 onChange={(e) => {
                   setNewDebtMin(e.target.value);
                   if (debtFormError) setDebtFormError(null);
                 }}
-                placeholder="150.00"
+                placeholder="150,00"
                 className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
               />
             </div>
@@ -1369,11 +1378,14 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                   <span>Aporte Extra Mensal (R$):</span>
                   <input
                     id="debt-extra-budget"
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
+                    pattern="[0-9]+([.,][0-9]+)?"
+                    title="Aporte extra mensal, ex.: 100,00"
                     min="0"
                     step="50"
                     value={extraDebtBudget}
-                    onChange={(e) => setExtraDebtBudget(Math.max(0, parseFloat(e.target.value) || 0))}
+                    onChange={(e) => setExtraDebtBudget(Math.max(0, parseDecimalBR(e.target.value) || 0))}
                     className="w-28 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono tabular-nums text-right text-slate-900 dark:text-white privacy-val"
                   />
                 </label>
@@ -1563,9 +1575,12 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             </label>
                             <input
                               id={`edit-debt-balance-${debt.id}`}
-                              type="number"
-                              step="0.01"
+                              type="text"
+                              inputMode="decimal"
+                              pattern="[0-9]+([.,][0-9]+)?"
+                              title="Informe o saldo devedor, ex.: 2500,00"
                               min="0"
+                              step="0.01"
                               value={editDebtBalance}
                               onChange={(e) => {
                                 setEditDebtBalance(e.target.value);
@@ -1584,9 +1599,12 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             </label>
                             <input
                               id={`edit-debt-rate-${debt.id}`}
-                              type="number"
-                              step="0.1"
+                              type="text"
+                              inputMode="decimal"
+                              pattern="[0-9]+([.,][0-9]+)?"
+                              title="Informe a taxa mensal, ex.: 4,5"
                               min="0"
+                              step="0.1"
                               value={editDebtRate}
                               onChange={(e) => {
                                 setEditDebtRate(e.target.value);
@@ -1605,9 +1623,12 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             </label>
                             <input
                               id={`edit-debt-min-${debt.id}`}
-                              type="number"
-                              step="0.01"
+                              type="text"
+                              inputMode="decimal"
+                              pattern="[0-9]+([.,][0-9]+)?"
+                              title="Informe a parcela mínima, ex.: 150,00"
                               min="0"
+                              step="0.01"
                               value={editDebtMin}
                               onChange={(e) => {
                                 setEditDebtMin(e.target.value);

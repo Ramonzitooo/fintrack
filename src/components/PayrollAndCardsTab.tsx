@@ -6,6 +6,7 @@ import {
   calculateCreditCardGraceDays,
   calculateOfficialPayrollTaxes,
   fromCents,
+  parseDecimalBR,
   simulateCashVsInstallments,
   toCents,
 } from '../utils/financeMath';
@@ -155,8 +156,10 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
               <span>Dependentes:</span>
               <input
                 id="payroll-dependents"
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{1,2}"
+                title="Número de dependentes, entre 0 e 10"
                 max={10}
                 value={dependents}
                 onChange={(e) => setDependents(Math.max(0, parseInt(e.target.value, 10) || 0))}
@@ -232,10 +235,12 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                       className="flex-1 min-w-0 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                     <input
-                      type="number"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      pattern="[0-9]+([.,][0-9]+)?"
+                      title="Informe o valor com vírgula ou ponto, ex.: 5500,00"
                       value={p.valor}
-                      onChange={(e) => onUpdateProvento(p.id, 'valor', parseFloat(e.target.value) || 0)}
+                      onChange={(e) => onUpdateProvento(p.id, 'valor', parseDecimalBR(e.target.value) || 0)}
                       aria-label={`Valor de ${p.nome}`}
                       className="w-28 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-right text-slate-900 dark:text-white privacy-val"
                     />
@@ -327,10 +332,12 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                       className="flex-1 min-w-0 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                     <input
-                      type="number"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      pattern="[0-9]+([.,][0-9]+)?"
+                      title="Informe o valor com vírgula ou ponto, ex.: 5500,00"
                       value={d.valor}
-                      onChange={(e) => onUpdateDesconto(d.id, 'valor', parseFloat(e.target.value) || 0)}
+                      onChange={(e) => onUpdateDesconto(d.id, 'valor', parseDecimalBR(e.target.value) || 0)}
                       aria-label={`Valor de ${d.nome}`}
                       className="w-28 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-right text-slate-900 dark:text-white privacy-val"
                     />
@@ -398,10 +405,12 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
             </label>
             <input
               id="anti-impulso-preco"
-              type="number"
-              step="10"
+              type="text"
+              inputMode="decimal"
+              pattern="[0-9]+([.,][0-9]+)?"
+              title="Informe o preço do item, ex.: 1200,00"
               value={antiImpulsoPreco}
-              onChange={(e) => setAntiImpulsoPreco(Math.max(0, parseFloat(e.target.value) || 0))}
+              onChange={(e) => setAntiImpulsoPreco(Math.max(0, parseDecimalBR(e.target.value) || 0))}
               className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
             />
           </div>
@@ -595,7 +604,7 @@ export const CardsTab: React.FC<CardsTabProps> = ({
 
   const handleSaveCard = (card: CreditCard) => {
     const nome = editCardName.trim();
-    const limiteTotal = parseFloat(editCardLimit);
+    const limiteTotal = parseDecimalBR(editCardLimit);
     const diaCorte = parseInt(editCardCutoff, 10);
     const diaVencimento = parseInt(editCardDue, 10);
 
@@ -817,8 +826,10 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         </label>
                         <input
                           id={`edit-card-limit-${card.id}`}
-                          type="number"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          pattern="[0-9]+([.,][0-9]+)?"
+                          title="Informe o limite total, ex.: 8000,00"
                           min="0"
                           value={editCardLimit}
                           onChange={(e) => {
@@ -857,7 +868,10 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         </label>
                         <input
                           id={`edit-card-cutoff-${card.id}`}
-                          type="number"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]{1,2}"
+                          title="Dia do mês do corte, entre 1 e 31"
                           min="1"
                           max="31"
                           value={editCardCutoff}
@@ -878,7 +892,10 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         </label>
                         <input
                           id={`edit-card-due-${card.id}`}
-                          type="number"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]{1,2}"
+                          title="Dia do mês do vencimento, entre 1 e 31"
                           min="1"
                           max="31"
                           value={editCardDue}
@@ -995,11 +1012,13 @@ export const CardsTab: React.FC<CardsTabProps> = ({
             </label>
             <input
               id="sim-valor"
-              type="number"
-              step="50"
+              type="text"
+              inputMode="decimal"
+              pattern="[0-9]+([.,][0-9]+)?"
+              title="Informe o valor da compra, ex.: 2000,00"
               min="0"
               value={simValor}
-              onChange={(e) => setSimValor(Math.max(0, parseFloat(e.target.value) || 0))}
+              onChange={(e) => setSimValor(Math.max(0, parseDecimalBR(e.target.value) || 0))}
               className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
             />
           </div>
@@ -1010,11 +1029,13 @@ export const CardsTab: React.FC<CardsTabProps> = ({
             </label>
             <input
               id="sim-desconto"
-              type="number"
-              step="0.5"
+              type="text"
+              inputMode="decimal"
+              pattern="[0-9]+([.,][0-9]+)?"
+              title="Informe o desconto à vista, ex.: 20"
               min="0"
               value={simDesconto}
-              onChange={(e) => setSimDesconto(Math.max(0, parseFloat(e.target.value) || 0))}
+              onChange={(e) => setSimDesconto(Math.max(0, parseDecimalBR(e.target.value) || 0))}
               className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
             />
           </div>
@@ -1043,11 +1064,13 @@ export const CardsTab: React.FC<CardsTabProps> = ({
             </label>
             <input
               id="sim-taxa-cdi"
-              type="number"
-              step="0.05"
+              type="text"
+              inputMode="decimal"
+              pattern="[0-9]+([.,][0-9]+)?"
+              title="Informe o rendimento líquido do CDI, ex.: 0,95"
               min="0"
               value={simTaxaCdi}
-              onChange={(e) => setSimTaxaCdi(Math.max(0, parseFloat(e.target.value) || 0))}
+              onChange={(e) => setSimTaxaCdi(Math.max(0, parseDecimalBR(e.target.value) || 0))}
               className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
             />
           </div>

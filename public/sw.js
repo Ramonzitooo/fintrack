@@ -1,9 +1,13 @@
-const CACHE_NAME = 'fintrack-v4-shell-1';
+const CACHE_NAME = 'fintrack-v4-shell-2';
 const PRECACHE_URLS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
 ];
 const LOCAL_API_BYPASS_PREFIXES = ['/health', '/actuator', '/danfse'];
 

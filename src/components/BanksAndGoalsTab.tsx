@@ -12,6 +12,7 @@ import {
   generateFireWealthCurve,
   LedgerEntry,
   LedgerEntryType,
+  parseDecimalBR,
   subMoney,
   sumMoney,
 } from '../utils/financeMath';
@@ -105,7 +106,7 @@ export const BanksTab: React.FC<BanksViewProps> = ({
       );
       return;
     }
-    const parsedPct = editBankRende ? parseFloat(editBankPctCdi) : 0;
+    const parsedPct = editBankRende ? parseDecimalBR(editBankPctCdi) : 0;
     if (editBankRende && (!Number.isFinite(parsedPct) || parsedPct < 0)) {
       setEditBankError(
         'Não foi possível salvar a conta. O percentual do CDI informado é inválido ou negativo. Digite um número igual ou maior que zero (ex: 100 para 100% do CDI).'
@@ -273,10 +274,12 @@ export const BanksTab: React.FC<BanksViewProps> = ({
               <span className="text-slate-600 dark:text-slate-400 font-medium">CDI anual:</span>
               <input
                 id="banks-cdi-anual-input"
-                type="number"
-                step="0.25"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe a taxa CDI anual, ex.: 14,65"
                 value={cdiAnual}
-                onChange={(e) => onUpdateCdiRate(parseFloat(e.target.value) || 0)}
+                onChange={(e) => onUpdateCdiRate(parseDecimalBR(e.target.value) || 0)}
                 aria-label="Taxa CDI Anual (%)"
                 className="w-16 font-mono tabular-nums font-semibold text-right bg-transparent text-slate-900 dark:text-white rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
               />
@@ -485,8 +488,10 @@ export const BanksTab: React.FC<BanksViewProps> = ({
                             </label>
                             <input
                               id={`edit-bank-cdi-${b.id}`}
-                              type="number"
-                              step="1"
+                              type="text"
+                              inputMode="decimal"
+                              pattern="[0-9]+([.,][0-9]+)?"
+                              title="Informe o percentual do CDI, ex.: 100"
                               min="0"
                               disabled={!editBankRende}
                               value={editBankRende ? editBankPctCdi : '0'}
@@ -781,9 +786,9 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
 
   const handleSaveGoal = (cx: Caixinha) => {
     const nome = editGoalName.trim();
-    const meta = parseFloat(editGoalMeta);
-    const aporteMensal = parseFloat(editGoalAporte);
-    const pctCDI = parseFloat(editGoalPctCdi);
+    const meta = parseDecimalBR(editGoalMeta);
+    const aporteMensal = parseDecimalBR(editGoalAporte);
+    const pctCDI = parseDecimalBR(editGoalPctCdi);
     const instituicao = editGoalInstituicao.trim();
 
     if (!nome) {
@@ -1421,8 +1426,10 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                           </label>
                           <input
                             id={`edit-goal-meta-${cx.id}`}
-                            type="number"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
+                            pattern="[0-9]+([.,][0-9]+)?"
+                            title="Informe a meta, ex.: 30000,00"
                             min="0"
                             value={editGoalMeta}
                             onChange={(e) => {
@@ -1442,8 +1449,10 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                           </label>
                           <input
                             id={`edit-goal-aporte-${cx.id}`}
-                            type="number"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
+                            pattern="[0-9]+([.,][0-9]+)?"
+                            title="Informe o aporte mensal, ex.: 350,00"
                             min="0"
                             value={editGoalAporte}
                             onChange={(e) => {
@@ -1463,8 +1472,10 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                           </label>
                           <input
                             id={`edit-goal-cdi-${cx.id}`}
-                            type="number"
-                            step="1"
+                            type="text"
+                            inputMode="decimal"
+                            pattern="[0-9]+([.,][0-9]+)?"
+                            title="Informe o percentual do CDI, ex.: 100"
                             min="0"
                             value={editGoalPctCdi}
                             onChange={(e) => {

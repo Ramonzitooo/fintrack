@@ -126,11 +126,24 @@ import {
   Wallet,
   CreditCard as CreditCardIcon,
   ReceiptText,
+  MonitorSmartphone,
   type LucideIcon,
 } from 'lucide-react';
 
 const genId = (prefix: string) =>
   `${prefix}_${crypto.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
+
+/** Evento beforeinstallprompt: permite disparar um fluxo de instalação próprio. */
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+};
+
+/** iOS/iPadOS não dispara beforeinstallprompt; a instalação é manual via Safari. */
+const isIOSLike = () =>
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1));
 
 const maskMonetaryText = (message: string) =>
   message.replace(/(?:[-−]\s*)?R\$\s*(?:[-−]\s*)?\d+(?:[.,]\d+)*/g, 'R$ •••••');
@@ -179,6 +192,9 @@ export default function App() {
   });
   const [toast, setToast] = useState<{ message: string; onUndo?: () => void } | null>(null);
   const [daysSinceBackup, setDaysSinceBackup] = useState<number | null>(() => getDaysSinceLastBackup());
+  const [canInstallApp, setCanInstallApp] = useState(false);
+  const [isStandaloneApp, setIsStandaloneApp] = useState(false);
+  const installPromptEventRef = useRef<BeforeInstallPromptEvent | null>(null);
   const shouldReduceMotion = useReducedMotion();
   const desktopTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const mobileTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -455,9 +471,67 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // PWA: fluxo de instalação próprio via beforeinstallprompt (o botão nativo da
+  // omnibarra é suprimido para dar lugar a uma entrada clara dentro do app).
+  useEffect(() => {
+    const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
+    const syncStandalone = () => {
+      const nav = navigator as Navigator & { standalone?: boolean };
+      setIsStandaloneApp(Boolean(standaloneQuery?.matches || nav.standalone));
+    };
+    syncStandalone();
+    standaloneQuery?.addEventListener?.('change', syncStandalone);
+
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      installPromptEventRef.current = event as BeforeInstallPromptEvent;
+      setCanInstallApp(true);
+    };
+    const handleAppInstalled = () => {
+      installPromptEventRef.current = null;
+      setCanInstallApp(false);
+      setIsStandaloneApp(true);
+      showToast('FinTrack instalado! Abra o app pela tela de início do seu dispositivo.');
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      standaloneQuery?.removeEventListener?.('change', syncStandalone);
+    };
+  }, [showToast]);
+
+  // PWA: solicitar armazenamento persistente — evita que o navegador descarte
+  // o localStorage (única fonte de verdade do zero-knowledge) sob pressão de disco.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (!navigator.storage?.persist) return;
+        if (await navigator.storage.persisted?.()) return;
+        const granted = await navigator.storage.persist();
+        if (!granted || cancelled) return;
+        if ((navigator as Navigator & { webdriver?: boolean }).webdriver) return; // e2e
+        if (sessionStorage.getItem('FINTRACK_PERSIST_NOTICE') === '1') return;
+        sessionStorage.setItem('FINTRACK_PERSIST_NOTICE', '1');
+        showToast(
+          'Armazenamento persistente ativado: seus dados locais ficam protegidos contra a limpeza automática do navegador.'
+        );
+      } catch {
+        /* melhor esforço: persistência é opacional */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast]);
+
   // Global keyboard shortcuts (Ctrl+K, N, P)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // IME/teclado preditivo: durante a composição os atalhos não devem disparar.
+      if (e.isComposing) return;
       if (isVaultLocked) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -488,6 +562,50 @@ export default function App() {
   }, [activeModal, isVaultLocked]);
 
   const paydayInfo = getNextPaydayInfo(state.configPagamento);
+
+  const handleInstallApp = useCallback(async () => {
+    const promptEvent = installPromptEventRef.current;
+    if (!promptEvent) {
+      showToast(
+        'Para instalar, abra o menu do navegador e escolha "Instalar aplicativo" ou "Adicionar à Tela de Início".'
+      );
+      return;
+    }
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice.outcome === 'accepted') {
+        showToast('FinTrack instalado! Abra o app pela tela de início do seu dispositivo.');
+      }
+    } catch {
+      showToast('Não foi possível abrir o prompt de instalação agora.');
+    } finally {
+      installPromptEventRef.current = null;
+      setCanInstallApp(false);
+    }
+  }, [showToast]);
+
+  const moreInstallAction = canInstallApp
+    ? {
+        label: 'Instalar aplicativo',
+        description: 'Adicione o FinTrack à tela de início do dispositivo.',
+        icon: MonitorSmartphone as LucideIcon,
+        onClick: () => {
+          void handleInstallApp();
+        },
+      }
+    : !isStandaloneApp && isIOSLike()
+      ? {
+          label: 'Instalar aplicativo',
+          description: 'No Safari: Compartilhar e depois "Adicionar à Tela de Início".',
+          icon: MonitorSmartphone as LucideIcon,
+          onClick: () => {
+            showToast(
+              'No Safari do iPhone ou iPad, toque no botão Compartilhar (quadrado com seta para cima) e escolha "Adicionar à Tela de Início".'
+            );
+          },
+        }
+      : null;
 
   // Handlers
   const handleSaveBank = (nome: string, tipo: any, saldo: number, rendeJuros: boolean, pctCDI: number) => {
@@ -2089,6 +2207,18 @@ export default function App() {
                 <Download className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
                 <span>Backup e dados</span>
               </button>
+              {canInstallApp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleInstallApp();
+                  }}
+                  className="inline-flex min-h-[48px] w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white"
+                >
+                  <MonitorSmartphone className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                  <span>Instalar aplicativo</span>
+                </button>
+              )}
             </div>
           </nav>
         </div>
@@ -2259,6 +2389,21 @@ export default function App() {
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Backup</span>
             </button>
+
+            {canInstallApp && (
+              <button
+                type="button"
+                onClick={() => {
+                  void handleInstallApp();
+                }}
+                aria-label="Instalar aplicativo FinTrack"
+                title="Instalar o FinTrack como aplicativo"
+                className="min-h-[44px] px-2.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 xl:hidden"
+              >
+                <MonitorSmartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Instalar</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -2313,6 +2458,7 @@ export default function App() {
             privacyMode={privacyMode}
             darkMode={darkMode}
             vaultActive={vaultActive}
+            installAction={moreInstallAction}
             onNavigate={(tab) => setActiveTab(tab)}
             onOpenQuick={() => setActiveModal('cmdk')}
             onTogglePrivacy={() => setPrivacyMode((current) => !current)}

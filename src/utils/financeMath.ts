@@ -123,6 +123,31 @@ export const MAX_SAFE_MONEY = 9_000_000_000_000;
 export const MAX_INSTALLMENTS = 600;
 
 /**
+ * Parser monetário tolerante ao formato brasileiro.
+ * Complementa a migração de inputs para type="text" + inputMode="decimal":
+ * - "1500.50"   -> 1500.5  (ponto como separador decimal)
+ * - "1500,50"   -> 1500.5  (vírgula como separador decimal)
+ * - "1.500,50"  -> 1500.5  (pontos de milhar + vírgula decimal)
+ * - "  38,50 "  -> 38.5    (espaços são ignorados)
+ * - "abc" / ""  -> NaN     (o chamador decide o fallback com `|| 0` etc.)
+ */
+export function parseDecimalBR(raw: string): number {
+  if (raw == null) return Number.NaN;
+  let normalized = String(raw).replace(/\s/g, '');
+  if (!normalized) return Number.NaN;
+  const hasComma = normalized.includes(',');
+  const hasDot = normalized.includes('.');
+  if (hasComma && hasDot) {
+    // Formato brasileiro completo: pontos como milhar e vírgula decimal.
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  } else if (hasComma) {
+    normalized = normalized.replace(',', '.');
+  }
+  const value = Number.parseFloat(normalized);
+  return Number.isFinite(value) ? value : Number.NaN;
+}
+
+/**
  * Motor de Aritmética Inteira em Centavos (Cents Engine):
  * Elimina desvios de ponto flutuante binário IEEE 754 (ex: 0.1 + 0.2 = 0.30000000000000004)
  * convertendo valores monetários para inteiros de centavos antes de somar ou subtrair.

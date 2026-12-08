@@ -29,6 +29,7 @@ import {
   rubberbandOffset,
   shouldDismissSheetOnRelease,
   toCents,
+  parseDecimalBR,
   fromCents,
   MAX_SAFE_MONEY,
   MAX_INSTALLMENTS,
@@ -62,6 +63,32 @@ import {
   verifyAndImportBackupJson,
   createDemoSampleState,
 } from './storage.ts';
+
+test('parseDecimalBR aceita ponto, vírgula e formato monetário brasileiro completo', () => {
+  // Separador decimal com ponto (legado dos inputs type=number)
+  assert.equal(parseDecimalBR('1500.50'), 1500.5);
+  assert.equal(parseDecimalBR('38.5'), 38.5);
+  // Separador decimal com vírgula (formato nativo pt-BR)
+  assert.equal(parseDecimalBR('1500,50'), 1500.5);
+  assert.equal(parseDecimalBR('38,50'), 38.5);
+  // Formato completo com pontos de milhar e vírgula decimal
+  assert.equal(parseDecimalBR('1.500,50'), 1500.5);
+  assert.equal(parseDecimalBR('1.000.000,25'), 1000000.25);
+  // Espaços à volta são ignorados
+  assert.equal(parseDecimalBR('  42,7 '), 42.7);
+  // Inteiros e zero
+  assert.equal(parseDecimalBR('2000'), 2000);
+  assert.equal(parseDecimalBR('0'), 0);
+  // Valores negativos (ex.: ajuste de saldo rápido) continuam funcionando
+  assert.equal(parseDecimalBR('-125,30'), -125.3);
+  // Entradas inválidas retornam NaN para o chamador decidir o fallback
+  assert.ok(Number.isNaN(parseDecimalBR('')));
+  assert.ok(Number.isNaN(parseDecimalBR('abc')));
+  assert.ok(Number.isNaN(parseDecimalBR('R$')));
+  // Padrão `|| 0` dos handlers se mantém equivalente ao comportamento anterior
+  assert.equal(parseDecimalBR('abc') || 0, 0);
+  assert.equal(parseDecimalBR('') || 0, 0);
+});
 
 test('annualToMonthlyRate uses exact compound equivalence instead of linear division by 12', () => {
   // 12% a.a. em juros compostos equivale a ~0.94888% a.m., nunca 1.00% a.m.

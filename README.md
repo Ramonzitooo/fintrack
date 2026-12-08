@@ -144,7 +144,7 @@ npm run dev
 # 3. Verificação de tipos TypeScript
 npm run lint
 
-# 4. Executar os 89 testes unitários TS (45 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
+# 4. Executar os 90 testes unitários TS (46 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
 npm test
 
 # 5. Build de produção e geração do standalone (saída em dist/ e ./app.html)
@@ -152,6 +152,21 @@ npm run build
 ```
 
 Acesse no navegador: `http://localhost:3000`
+
+---
+
+## 🛡️ Onda 1 — Melhorias Web Modernas (P1)
+
+Quick wins de experiência web moderna aplicados ao projeto (referência: guias `pwa`, `forms` e `security` do [modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance)):
+
+1. **Manifest PWA completo** — `id` estável, descrição, `lang`, `categories` e ícones PNG 192/512 nos propósitos `any` e `maskable` (zona de segurança de 80%), além de `apple-touch-icon` para iOS. Regeneráveis via `python3 scripts/generate-icons.py` (requer `cairosvg`).
+2. **Fluxo de instalação próprio** — o app captura `beforeinstallprompt`, oferece "Instalar aplicativo" na sidebar (desktop), na barra de ações (tablet) e na aba Mais (mobile), reage a `appinstalled` e, no iOS/Safari (que não dispara o evento), orienta o fluxo "Compartilhar → Adicionar à Tela de Início".
+3. **Campos monetários com `inputMode="decimal"`** — os 52 inputs `type="number"` foram migrados para `type="text" inputMode="decimal|numeric"` com `pattern`, eliminando setas de spinner, rolagem acidental de valor e travas de `e`/vírgula. O novo parser `parseDecimalBR()` (com testes) aceita `38,50`, `1500.50` e `1.500,50` com precisão de centavos.
+4. **IME-safe nos atalhos** — o handler do Ctrl+K e o Enter da Central de Comandos agora respeitam `isComposing`, evitando que a confirmação de um teclado preditivo/IME dispare comandos por engano.
+5. **CSP endurecida em produção** — `scripts/apply-csp.js` (encadeado no `build`) substitui `script-src 'unsafe-inline'` pelos hashes SHA-256 dos scripts inline no `dist/index.html`; o standalone embute os hashes do tema + bundle. `style-src` mantém `'unsafe-inline'` de forma deliberada (a lib `motion` injeta `<style>` escopados em runtime). Verificação: `node scripts/verify-csp.mjs dist/index.html`.
+6. **Armazenamento persistente** — `navigator.storage.persist()` é solicitado no primeiro carregamento, protegendo o localStorage (única fonte de verdade do cofre zero-knowledge) contra descarte sob pressão de disco, com toast informativo único por sessão.
+
+**Validação da onda:** `npm run lint` + `npm test` + suíte do CI + 146 testes e2e Playwright verdes; smoke test do build (`scripts/smoke-dist.mjs` e `scripts/smoke-onda1.mjs`) com zero erros de console sob a CSP endurecida, incluindo lançamento de despesa com vírgula e fluxo completo de instalação.
 
 ---
 

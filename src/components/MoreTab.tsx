@@ -14,10 +14,19 @@ import {
 } from 'lucide-react';
 import type { AppTab } from '../utils/navigation';
 
+export type MoreAction = {
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  pressed?: boolean;
+};
+
 interface MoreTabProps {
   privacyMode: boolean;
   darkMode: boolean;
   vaultActive: boolean;
+  installAction?: MoreAction | null;
   onNavigate: (tab: AppTab) => void;
   onOpenQuick: () => void;
   onTogglePrivacy: () => void;
@@ -26,18 +35,11 @@ interface MoreTabProps {
   onOpenBackup: () => void;
 }
 
-type MoreAction = {
-  label: string;
-  description: string;
-  icon: LucideIcon;
-  onClick: () => void;
-  pressed?: boolean;
-};
-
 export function MoreTab({
   privacyMode,
   darkMode,
   vaultActive,
+  installAction = null,
   onNavigate,
   onOpenQuick,
   onTogglePrivacy,
@@ -72,6 +74,7 @@ export function MoreTab({
   ];
 
   const actions: MoreAction[] = [
+    ...(installAction ? [installAction] : []),
     {
       label: 'Lançamento Rápido',
       description: 'Abra a busca e os comandos do app.',

@@ -422,9 +422,11 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                 </label>
                 <input
                   id="rtc-reg-valor"
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o valor da operação, ex.: 1500,00"
                   min="0"
-                  step="0.01"
                   value={regValorOperacao}
                   onChange={(e) => setRegValorOperacao(e.target.value)}
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
@@ -491,9 +493,11 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   </label>
                   <input
                     id="rtc-reg-creditos"
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
+                    pattern="[0-9]+([.,][0-9]+)?"
+                    title="Informe os créditos, ex.: 500,00"
                     min="0"
-                    step="0.01"
                     value={regCreditos}
                     onChange={(e) => setRegCreditos(e.target.value)}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
@@ -509,10 +513,12 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   </label>
                   <input
                     id="rtc-reg-is"
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
+                    pattern="[0-9]+([.,][0-9]+)?"
+                    title="Informe a alíquota, ex.: 4,5"
                     min="0"
                     max="100"
-                    step="0.1"
                     value={regAliquotaIS}
                     onChange={(e) => setRegAliquotaIS(e.target.value)}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white"
@@ -681,9 +687,11 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   </label>
                   <input
                     id="rtc-simp-fat"
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
+                    pattern="[0-9]+([.,][0-9]+)?"
+                    title="Informe o faturamento, ex.: 25000,00"
                     min="0"
-                    step="0.01"
                     value={simpFaturamento}
                     onChange={(e) => setSimpFaturamento(e.target.value)}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
@@ -699,9 +707,11 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   </label>
                   <input
                     id="rtc-simp-rbt12"
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
+                    pattern="[0-9]+([.,][0-9]+)?"
+                    title="Informe o RBT12, ex.: 180000,00"
                     min="0"
-                    step="0.01"
                     value={simpRbt12}
                     onChange={(e) => setSimpRbt12(e.target.value)}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
@@ -747,9 +757,11 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                 </div>
                 <input
                   id="rtc-simp-folha"
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe a folha dos últimos 12 meses, ex.: 45000,00"
                   min="0"
-                  step="0.01"
                   value={simpFolha12m}
                   onChange={(e) => setSimpFolha12m(e.target.value)}
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"

@@ -20,6 +20,7 @@ import {
   evaluatePocketPurchase,
   ExpenseItem,
   type MonthPaceStatus,
+  parseDecimalBR,
   parseQuickExpenseCommand,
   subMoney,
   sumMoney,
@@ -360,7 +361,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   // Assistente de Bolso (1-Toque + Posso Comprar + Últimas Movimentações)
   const defaultPocketBank = state.bancos[0] || null;
   const valorHoraLiquido = rendaTotalMes > 0 ? rendaTotalMes / 220 : 0;
-  const parsedPocketBuy = parseFloat(pocketBuyInput.replace(',', '.'));
+  const parsedPocketBuy = parseDecimalBR(pocketBuyInput);
   const pocketBuyAmount =
     Number.isFinite(parsedPocketBuy) && parsedPocketBuy > 0 ? parsedPocketBuy : 0;
   const purchaseVerdict = evaluatePocketPurchase({
@@ -1179,9 +1180,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               </label>
               <input
                 id="pocket-buy-amount"
-                type="number"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe o valor da compra, ex.: 150,00"
                 min="0"
-                step="0.01"
                 value={pocketBuyInput}
                 onChange={(e) => setPocketBuyInput(e.target.value)}
                 placeholder="Ex: 150,00"

@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
 import {
   ExpenseItem,
+  parseDecimalBR,
   parseQuickExpenseCommand,
   RecurringExpenseTemplate,
   rubberbandOffset,
@@ -934,7 +935,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const num = parseFloat(quickEditVal.replace(',', '.')) || 0;
+              const num = parseDecimalBR(quickEditVal) || 0;
               const finalVal = quickEditConfig.allowNegative ? num : Math.max(0, num);
               quickEditConfig.onConfirm(Math.round(finalVal * 100) / 100);
               onClose();
@@ -963,8 +964,11 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </label>
               <input
                 id="quick-edit-input"
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                pattern="-?[0-9]+([.,][0-9]+)?"
+                title="Informe um valor numérico, ex.: 1500,50 (saldos negativos são aceitos)"
+                autoComplete="off"
                 autoFocus
                 required
                 value={quickEditVal}
@@ -1030,6 +1034,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     setCmdkSelectedIndex(prevIdx);
                     cmdkOptionRefs.current[prevIdx]?.scrollIntoView({ block: 'nearest' });
                   } else if (e.key === 'Enter') {
+                    // IME/teclado preditivo: Enter confirma a composição, não a ação.
+                    if (e.nativeEvent.isComposing) return;
                     if (safeCmdkIndex >= 0 && unifiedCmdkOptions[safeCmdkIndex]) {
                       e.preventDefault();
                       unifiedCmdkOptions[safeCmdkIndex].execute();
@@ -1185,9 +1191,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
               onSaveBank(
                 bankNome.trim(),
                 bankTipo,
-                parseFloat(bankSaldo) || 0,
+                parseDecimalBR(bankSaldo) || 0,
                 bankRende,
-                bankRende ? parseFloat(bankPctCdi) || 100 : 0
+                bankRende ? parseDecimalBR(bankPctCdi) || 100 : 0
               );
               setBankNome('');
               setBankSaldo('');
@@ -1239,8 +1245,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="bank-saldo"
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  pattern="-?[0-9]+([.,][0-9]+)?"
+                  title="Informe o saldo inicial com vírgula ou ponto, ex.: 1500,50"
                   required
                   value={bankSaldo}
                   onChange={(e) => setBankSaldo(e.target.value)}
@@ -1264,8 +1272,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   <label htmlFor="bank-pct-cdi" className="text-xs text-slate-600 dark:text-slate-400 block mb-1">Percentual do CDI (%)</label>
                   <input
                     id="bank-pct-cdi"
-                    type="number"
-                    min={0}
+                    type="text"
+                    inputMode="decimal"
+                    pattern="[0-9]+([.,][0-9]+)?"
+                    title="Informe o percentual do CDI, ex.: 100"
                     value={bankPctCdi}
                     onChange={(e) => setBankPctCdi(e.target.value)}
                     className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-white tabular-nums"
@@ -1297,7 +1307,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
             onSubmit={(e) => {
               e.preventDefault();
               setPixError(null);
-              const val = parseFloat(pixVal) || 0;
+              const val = parseDecimalBR(pixVal) || 0;
               if (state.bancos.length < 2) {
                 setPixError(
                   'Não foi possível concluir a transferência Pix. É necessário ter pelo menos duas contas cadastradas. Cadastre outra conta na aba Bancos & Saldos antes de transferir.'
@@ -1374,9 +1384,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </label>
               <input
                 id="pix-val"
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe o valor da transferência, ex.: 250,00"
                 required
                 value={pixVal}
                 onChange={(e) => {
@@ -1420,9 +1431,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
               onSaveGoal(
                 goalNome.trim(),
                 goalTipo,
-                parseFloat(goalSaldo) || 0,
-                parseFloat(goalAporte) || 0,
-                parseFloat(goalMeta) || 0,
+                parseDecimalBR(goalSaldo) || 0,
+                parseDecimalBR(goalAporte) || 0,
+                parseDecimalBR(goalMeta) || 0,
                 goalInst.trim() || 'Nubank (100% CDI)'
               );
               setGoalNome('');
@@ -1489,9 +1500,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="goal-saldo"
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o saldo atual com vírgula ou ponto, ex.: 1500,50"
                   value={goalSaldo}
                   onChange={(e) => setGoalSaldo(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
@@ -1503,9 +1515,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="goal-aporte"
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o aporte mensal, ex.: 350,00"
                   value={goalAporte}
                   onChange={(e) => setGoalAporte(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
@@ -1517,9 +1530,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="goal-meta"
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe a meta final, ex.: 30000,00"
                   value={goalMeta}
                   onChange={(e) => setGoalMeta(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
@@ -1551,8 +1565,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
               e.preventDefault();
               onSaveFireGoal(
                 fireNome.trim() || 'Independência Financeira (Aposentadoria FIRE)',
-                parseFloat(fireSaldo) || 0,
-                parseFloat(fireAporte) || 0,
+                parseDecimalBR(fireSaldo) || 0,
+                parseDecimalBR(fireAporte) || 0,
                 fireInst.trim() || 'Tesouro IPCA+ / XP'
               );
               onClose();
@@ -1587,9 +1601,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="fire-saldo"
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o patrimônio atual, ex.: 45000,00"
                   required
                   value={fireSaldo}
                   onChange={(e) => setFireSaldo(e.target.value)}
@@ -1602,9 +1617,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="fire-aporte"
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o aporte mensal, ex.: 1200,00"
                   required
                   value={fireAporte}
                   onChange={(e) => setFireAporte(e.target.value)}
@@ -1650,7 +1666,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
               onExecuteGoalTransfer(
                 targetCaixinha.id,
                 transBankId,
-                parseFloat(transVal) || 0,
+                parseDecimalBR(transVal) || 0,
                 activeModal === 'aporteGoal' ? 'aporte' : 'withdraw'
               );
               onClose();
@@ -1673,9 +1689,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </label>
               <input
                 id="goal-trans-val"
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.,][0-9]+)?"
+                title="Informe o valor do aporte, ex.: 500,00"
                 required
                 value={transVal}
                 onChange={(e) => setTransVal(e.target.value)}
@@ -1727,11 +1744,11 @@ export const AppModals: React.FC<AppModalsProps> = ({
               if (!cardNome.trim()) return;
               onSaveCard(
                 cardNome.trim(),
-                parseInt(cardCorte, 10) || 10,
-                parseInt(cardVenc, 10) || 17,
+                Math.min(31, Math.max(1, parseInt(cardCorte, 10) || 10)),
+                Math.min(31, Math.max(1, parseInt(cardVenc, 10) || 17)),
                 cardBeneficio,
-                parseFloat(cardLimite) || 5000,
-                parseFloat(cardFatura) || 0
+                parseDecimalBR(cardLimite) || 5000,
+                parseDecimalBR(cardFatura) || 0
               );
               setCardNome('');
               setCardCorte('10');
@@ -1769,9 +1786,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="card-corte"
-                  type="number"
-                  min={1}
-                  max={31}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,2}"
+                  title="Dia do mês do corte, entre 1 e 31"
                   value={cardCorte}
                   onChange={(e) => setCardCorte(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
@@ -1783,9 +1801,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="card-venc"
-                  type="number"
-                  min={1}
-                  max={31}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,2}"
+                  title="Dia do mês do vencimento, entre 1 e 31"
                   value={cardVenc}
                   onChange={(e) => setCardVenc(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
@@ -1799,9 +1818,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="card-limite"
-                  type="number"
-                  step="100"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o limite do cartão, ex.: 8000,00"
                   value={cardLimite}
                   onChange={(e) => setCardLimite(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
@@ -1813,9 +1833,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="card-fatura"
-                  type="number"
-                  step="10"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe a fatura atual, ex.: 1250,40"
                   value={cardFatura}
                   onChange={(e) => setCardFatura(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
@@ -1864,8 +1885,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
               const parcelasNum = Math.max(1, Math.min(48, parseInt(expParcelas, 10) || 1));
               onSaveNewExpense(
                 expDesc.trim(),
-                parseFloat(expVal) || 0,
-                parseInt(expDia, 10) || 15,
+                parseDecimalBR(expVal) || 0,
+                Math.min(31, Math.max(1, parseInt(expDia, 10) || 15)),
                 expCat,
                 expPaga,
                 expPaga ? expBankId || null : null,
@@ -1925,9 +1946,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="exp-val"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o valor do gasto, ex.: 38,50"
                   required
                   value={expVal}
                   onChange={(e) => setExpVal(e.target.value)}
@@ -1941,9 +1963,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="exp-dia"
-                  type="number"
-                  min={1}
-                  max={31}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,2}"
+                  title="Dia do mês do vencimento, entre 1 e 31"
                   value={expDia}
                   onChange={(e) => setExpDia(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
@@ -1982,9 +2005,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="exp-parcelas"
-                  type="number"
-                  min={1}
-                  max={48}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,2}"
+                  title="Quantidade de parcelas, entre 1 e 48"
                   value={expParcelas}
                   onChange={(e) => setExpParcelas(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
@@ -1992,7 +2016,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </div>
               {(() => {
                 const nParc = Math.max(1, Math.min(48, parseInt(expParcelas, 10) || 1));
-                const totalVal = parseFloat(expVal) || 0;
+                const totalVal = parseDecimalBR(expVal) || 0;
                 if (nParc <= 1 || totalVal <= 0) return null;
                 return (
                   <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium pb-2">
@@ -2153,7 +2177,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                           e.preventDefault();
                           setEditTplError(null);
                           const descClean = editTplDesc.trim();
-                          const valNum = parseFloat(editTplVal);
+                          const valNum = parseDecimalBR(editTplVal);
                           const diaNum = parseInt(editTplDia, 10);
                           if (!descClean) {
                             setEditTplError(
@@ -2198,9 +2222,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                             </label>
                             <input
                               id={`edit-tpl-val-${m.id}`}
-                              type="number"
-                              step="0.01"
-                              min={0}
+                              type="text"
+                              inputMode="decimal"
+                              pattern="[0-9]+([.,][0-9]+)?"
+                              title="Informe o valor mensal, ex.: 120,00"
                               required
                               value={editTplVal}
                               onChange={(e) => setEditTplVal(e.target.value)}
@@ -2213,9 +2238,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                             </label>
                             <input
                               id={`edit-tpl-dia-${m.id}`}
-                              type="number"
-                              min={1}
-                              max={31}
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]{1,2}"
+                              title="Dia do mês do vencimento, entre 1 e 31"
                               required
                               value={editTplDia}
                               onChange={(e) => setEditTplDia(e.target.value)}
@@ -2334,8 +2360,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 if (!tplDesc.trim()) return;
                 onAddTemplateItem(
                   tplDesc.trim(),
-                  parseFloat(tplVal) || 0,
-                  parseInt(tplDia, 10) || 10,
+                  parseDecimalBR(tplVal) || 0,
+                  Math.min(31, Math.max(1, parseInt(tplDia, 10) || 10)),
                   tplCat
                 );
                 setTplDesc('');
@@ -2363,9 +2389,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="tpl-val"
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.,][0-9]+)?"
+                  title="Informe o valor mensal, ex.: 120,00"
                   required
                   value={tplVal}
                   onChange={(e) => setTplVal(e.target.value)}
@@ -2379,9 +2406,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="tpl-dia"
-                  type="number"
-                  min={1}
-                  max={31}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,2}"
+                  title="Dia do mês do vencimento, entre 1 e 31"
                   value={tplDia}
                   onChange={(e) => setTplDia(e.target.value)}
                   placeholder="Dia venc."
@@ -2505,7 +2533,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              onSavePaydayConfig(payType, parseInt(payFixedDay, 10) || 5, payExactDate || null);
+              onSavePaydayConfig(payType, Math.min(31, Math.max(1, parseInt(payFixedDay, 10) || 5)), payExactDate || null);
               onClose();
             }}
             className="space-y-4"
@@ -2540,9 +2568,10 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </label>
                 <input
                   id="payday-fixed-day"
-                  type="number"
-                  min={1}
-                  max={31}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,2}"
+                  title="Dia fixo do pagamento, entre 1 e 31"
                   value={payFixedDay}
                   onChange={(e) => setPayFixedDay(e.target.value)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
