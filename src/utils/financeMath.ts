@@ -650,9 +650,10 @@ export interface CardInvoiceSummary {
 }
 
 /**
- * Agrupa as compras não pagas de um cartão pela data de vencimento da fatura.
- * Cada lançamento pertence à fatura cujo vencimento cai no mês da competência,
- * no dia de vencimento do próprio lançamento.
+ * Agrupa as compras não pagas de um cartão pela fatura em que vencem.
+ * Cada lançamento pertence à fatura do mês da sua competência, e o vencimento
+ * de cada fatura vem da regra atual do cartão: uma correção no dia de
+ * vencimento não deixa fora da fatura as compras lançadas antes dela.
  */
 export function summarizeCardInvoice(
   despesasPorMes: Record<string, ExpenseItem[]>,
@@ -661,10 +662,10 @@ export function summarizeCardInvoice(
 ): CardInvoiceSummary {
   const { closeDate, dueDate } = getCardInvoiceDates(card.diaCorte, card.diaVencimento, referenceDate);
   const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
-  const openDueTime = dueDate.getTime();
+  const openKey = isoDateKey(dueDate).slice(0, 7);
 
   const openItems: CardInvoiceEntry[] = [];
-  const closedByDue = new Map<number, CardInvoiceEntry[]>();
+  const closedByKey = new Map<string, CardInvoiceEntry[]>();
   const pendingValues: number[] = [];
 
   for (const [competencia, list] of Object.entries(despesasPorMes)) {
@@ -673,26 +674,34 @@ export function summarizeCardInvoice(
     for (const expense of list) {
       if (!expense || expense.paga || expense.cartaoId !== card.id) continue;
       pendingValues.push(expense.valor);
-      const dueTime = clampDateToMonth(
-        parseInt(compMatch[1], 10),
-        parseInt(compMatch[2], 10) - 1,
-        expense.diaVencimento
-      ).getTime();
-      if (dueTime === openDueTime) {
-        openItems.push({ competencia, expense });
-      } else if (dueTime < openDueTime) {
-        const group = closedByDue.get(dueTime);
+      const entry: CardInvoiceEntry = { competencia, expense };
+      if (competencia === openKey) {
+        openItems.push(entry);
+      } else if (competencia < openKey) {
+        const group = closedByKey.get(competencia);
         if (group) {
-          group.push({ competencia, expense });
+          group.push(entry);
         } else {
-          closedByDue.set(dueTime, [{ competencia, expense }]);
+          closedByKey.set(competencia, [entry]);
         }
       }
     }
   }
 
-  const nextDueTime = closedByDue.size > 0 ? Math.min(...closedByDue.keys()) : null;
-  const dueItems = nextDueTime === null ? [] : closedByDue.get(nextDueTime) ?? [];
+  let due: CardInvoiceSummary['due'] = null;
+  if (closedByKey.size > 0) {
+    const nextKey = [...closedByKey.keys()].sort()[0];
+    const [year, month] = nextKey.split('-').map(Number);
+    const dueDateOfInvoice = clampDateToMonth(year, month - 1, card.diaVencimento);
+    const dueItems = closedByKey.get(nextKey) ?? [];
+    due = {
+      dueOn: isoDateKey(dueDateOfInvoice),
+      total: sumMoney(dueItems.map((entry) => entry.expense.valor)),
+      count: dueItems.length,
+      items: dueItems,
+      daysUntilDue: diffDaysUTC(today, dueDateOfInvoice),
+    };
+  }
 
   return {
     openTotal: sumMoney(openItems.map((entry) => entry.expense.valor)),
@@ -702,16 +711,7 @@ export function summarizeCardInvoice(
     openDueOn: isoDateKey(dueDate),
     closesInDays: diffDaysUTC(today, closeDate),
     openDueInDays: diffDaysUTC(today, dueDate),
-    due:
-      nextDueTime === null
-        ? null
-        : {
-            dueOn: isoDateKey(new Date(nextDueTime)),
-            total: sumMoney(dueItems.map((entry) => entry.expense.valor)),
-            count: dueItems.length,
-            items: dueItems,
-            daysUntilDue: diffDaysUTC(today, new Date(nextDueTime)),
-          },
+    due,
     pendingTotal: sumMoney(pendingValues),
   };
 }

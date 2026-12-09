@@ -1965,3 +1965,32 @@ test('56. normalizeState só aceita categorias válidas como chave de limite', (
   // A leitura é idempotente
   assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(norm))), norm);
 });
+
+test('57. summarizeCardInvoice mantém na fatura as compras cujo dia de vencimento divergiu do cartão', () => {
+  // O dia de vencimento do cartão é editável. Compras lançadas antes da correção
+  // ficam com o dia antigo, mas continuam pertencendo à fatura do mês em que vencem.
+  const despesasPorMes = {
+    '2026-11': [compraNoCartao({ id: 'antiga', valor: 300, diaVencimento: 10 })],
+    '2026-12': [
+      compraNoCartao({ id: 'atual', valor: 120 }),
+      compraNoCartao({ id: 'corrigida', valor: 80, diaVencimento: 10 }),
+    ],
+    '2027-01': [compraNoCartao({ id: 'futura', valor: 50, diaVencimento: 10 })],
+  };
+
+  // Cartão corrigido do dia 10 para o dia 17; em 02/12 a fatura em abertura fecha em 03/12 e vence em 17/12
+  const cartao = { id: 'c1', diaCorte: 3, diaVencimento: 17 };
+  const resumo = summarizeCardInvoice(despesasPorMes, cartao, new Date(2026, 11, 2));
+  assert.equal(resumo.openDueOn, '2026-12-17');
+  assert.equal(resumo.openCount, 2);
+  assert.equal(resumo.openTotal, 200);
+  assert.deepEqual(
+    resumo.openItems.map((entry) => entry.expense.id),
+    ['atual', 'corrigida']
+  );
+  // A fatura de novembro segue a pagar, com o vencimento pela regra atual do cartão
+  assert.equal(resumo.due?.dueOn, '2026-11-17');
+  assert.equal(resumo.due?.total, 300);
+  assert.equal(resumo.due?.count, 1);
+  assert.equal(resumo.pendingTotal, 550);
+});
