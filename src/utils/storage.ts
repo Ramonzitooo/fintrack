@@ -71,11 +71,8 @@ export interface AppState {
     diaFixo: number;
     dataExata: string | null;
   };
-  envelopes: {
-    supermercado: EnvelopeConfig;
-    lazer: EnvelopeConfig;
-    combustivel: EnvelopeConfig;
-  };
+  /** Limites mensais por categoria de despesa. */
+  envelopes: Partial<Record<ExpenseItem['categoria'], EnvelopeConfig>>;
   configuracoes: {
     taxaCdiAnual: number;
     swrAnualPct: number;
@@ -121,9 +118,9 @@ export const DEFAULT_STATE: AppState = {
     dataExata: null,
   },
   envelopes: {
-    supermercado: { total: 0, cadencia: 'semanal' },
-    lazer: { total: 0, cadencia: 'fds' },
-    combustivel: { total: 0, cadencia: 'semanal' },
+    'Alimentação': { total: 0, cadencia: 'semanal' },
+    Lazer: { total: 0, cadencia: 'fds' },
+    Transporte: { total: 0, cadencia: 'semanal' },
   },
   configuracoes: {
     taxaCdiAnual: 10.75,
@@ -700,6 +697,32 @@ function parseSingleEnvelope(rawEnv: any, fallback: EnvelopeConfig): EnvelopeCon
   };
 }
 
+// Nomes dos três envelopes fixos das versões antigas, convertidos em categorias na leitura.
+// Map em vez de objeto para que chaves como "constructor" ou "__proto__" nunca sejam aceitas.
+const LEGACY_ENVELOPE_KEYS: ReadonlyMap<string, ExpenseItem['categoria']> = new Map([
+  ['supermercado', 'Alimentação'],
+  ['lazer', 'Lazer'],
+  ['combustivel', 'Transporte'],
+]);
+
+function parseEnvelopes(
+  rawEnvelopes: unknown,
+  fallback: AppState['envelopes']
+): AppState['envelopes'] {
+  if (!rawEnvelopes || typeof rawEnvelopes !== 'object' || Array.isArray(rawEnvelopes)) {
+    return fallback;
+  }
+  const clean: AppState['envelopes'] = {};
+  for (const [rawKey, rawEnv] of Object.entries(rawEnvelopes).slice(0, MAX_COLLECTION_ITEMS)) {
+    const categoria = VALID_EXPENSE_CATEGORIES.has(rawKey)
+      ? (rawKey as ExpenseItem['categoria'])
+      : LEGACY_ENVELOPE_KEYS.get(rawKey);
+    if (!categoria || !rawEnv || typeof rawEnv !== 'object') continue;
+    clean[categoria] = parseSingleEnvelope(rawEnv, fallback[categoria] ?? { total: 0, cadencia: 'mensal' });
+  }
+  return Object.keys(clean).length > 0 ? clean : fallback;
+}
+
 function parseConfiguracoes(
   rawConfig: any,
   fallback: AppState['configuracoes']
@@ -789,13 +812,7 @@ export function normalizeState(raw: any): AppState {
   );
   base.configPagamento = parseConfigPagamento(src.configPagamento, base.configPagamento);
 
-  if (src.envelopes && typeof src.envelopes === 'object') {
-    base.envelopes = {
-      supermercado: parseSingleEnvelope(src.envelopes.supermercado, base.envelopes.supermercado),
-      lazer: parseSingleEnvelope(src.envelopes.lazer, base.envelopes.lazer),
-      combustivel: parseSingleEnvelope(src.envelopes.combustivel, base.envelopes.combustivel),
-    };
-  }
+  base.envelopes = parseEnvelopes(src.envelopes, base.envelopes);
 
   base.configuracoes = parseConfiguracoes(src.configuracoes, base.configuracoes);
 
@@ -1333,9 +1350,9 @@ export function createDemoSampleState(competencia?: string): AppState {
       dataExata: null,
     },
     envelopes: {
-      supermercado: { total: 1000, cadencia: 'semanal' },
-      lazer: { total: 400, cadencia: 'fds' },
-      combustivel: { total: 350, cadencia: 'semanal' },
+      'Alimentação': { total: 1000, cadencia: 'semanal' },
+      Lazer: { total: 400, cadencia: 'fds' },
+      Transporte: { total: 350, cadencia: 'semanal' },
     },
     configuracoes: {
       taxaCdiAnual: 10.75,

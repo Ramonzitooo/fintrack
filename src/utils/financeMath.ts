@@ -489,6 +489,31 @@ export function calculateBudget503020(
   };
 }
 
+export type CategoryLimitStatus = 'dentro' | 'atencao' | 'excedido';
+
+/**
+ * Compara o gasto de uma categoria com o limite definido: quanto resta (negativo quando
+ * excedido), o percentual usado (0 a 100) e a situação do limite.
+ * Fica em atenção a partir de 80% do limite.
+ */
+export function evaluateCategoryLimit(
+  limit: number,
+  spent: number
+): { remaining: number; pctUsed: number; status: CategoryLimitStatus } {
+  const limitCents = Math.max(0, toCents(limit));
+  const spentCents = Math.max(0, toCents(spent));
+  return {
+    remaining: fromCents(limitCents - spentCents),
+    pctUsed: limitCents > 0 ? Math.min(100, Math.round((spentCents / limitCents) * 100)) : 0,
+    status:
+      spentCents > limitCents
+        ? 'excedido'
+        : limitCents > 0 && spentCents >= limitCents * 0.8
+          ? 'atencao'
+          : 'dentro',
+  };
+}
+
 /**
  * Executa o débito e o estorno exato de uma despesa na conta bancária.
  * Corrige o bug onde `Math.max(0, banco.saldo - d.valor)` truncava saldos negativos

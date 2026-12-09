@@ -964,6 +964,19 @@ export default function App() {
 
   // Despesas handlers (com simetria exata de pagamento e estorno!)
 
+  // Aviso para quando um lançamento faz a categoria cruzar o limite definido
+  const avisoDeLimiteExcedido = (categoria: ExpenseItem['categoria'], comp: string, valor: number) => {
+    const limiteEmCentavos = toCents(state.envelopes[categoria]?.total ?? 0);
+    if (limiteEmCentavos <= 0) return '';
+    const gastadoEmCentavos = toCents(
+      sumMoney((state.despesasPorMes[comp] || []).filter((d) => d.categoria === categoria).map((d) => d.valor))
+    );
+    const excedenteEmCentavos = gastadoEmCentavos + toCents(valor) - limiteEmCentavos;
+    return gastadoEmCentavos <= limiteEmCentavos && excedenteEmCentavos > 0
+      ? ` ${categoria} passou do limite em ${fmtBRL(fromCents(excedenteEmCentavos))}.`
+      : '';
+  };
+
   // Compra no cartão de crédito: entra como pendente na competência em que a fatura vence.
   // O banco só é debitado quando a fatura é paga, nunca no lançamento.
   const handleSaveCardPurchase = (
@@ -1037,7 +1050,11 @@ export default function App() {
     showToast(
       parcelas > 1
         ? `Compra "${descricao}" (${parcelas}x, total ${fmtBRL(safeValor)}) registrada no ${card.nome}. Vence em ${vencimento}.`
-        : `Compra "${descricao}" (${fmtBRL(safeValor)}) registrada no ${card.nome}. Vence em ${vencimento}.`,
+        : `Compra "${descricao}" (${fmtBRL(safeValor)}) registrada no ${card.nome}. Vence em ${vencimento}.${avisoDeLimiteExcedido(
+            categoria,
+            comp,
+            safeValor
+          )}`,
       () => {
         setState((prev) => ({ ...prev, despesasPorMes: snapshotDespesas }));
       }
@@ -1179,7 +1196,7 @@ export default function App() {
           : prev.movimentacoes,
     }));
 
-    showToast(`Despesa "${descricao}" (${fmtBRL(safeValor)}) registrada.`, () => {
+    showToast(`Despesa "${descricao}" (${fmtBRL(safeValor)}) registrada.${avisoDeLimiteExcedido(categoria, comp, safeValor)}`, () => {
       setState((prev) => ({
         ...prev,
         bancos:
@@ -2873,8 +2890,8 @@ export default function App() {
             }}
             onRequestEditEnvelope={(key, title, currentTotal) => {
               openQuickEdit(
-                `Teto do Envelope — ${title}`,
-                'Defina a meta mensal planejada para os gastos desta categoria.',
+                `Limite mensal — ${title}`,
+                'Defina o valor máximo planejado para os gastos desta categoria no mês.',
                 currentTotal,
                 (newTotal) => {
                   const clampedTotal = Math.max(10, newTotal);
@@ -2888,7 +2905,7 @@ export default function App() {
                       },
                     },
                   }));
-                  showToast(`Teto de "${title}" atualizado para ${fmtBRL(clampedTotal)}.`);
+                  showToast(`Limite de "${title}" atualizado para ${fmtBRL(clampedTotal)}.`);
                 }
               );
             }}
@@ -2901,6 +2918,18 @@ export default function App() {
                 },
               }));
             }}
+            onRemoveEnvelope={(categoria) => {
+              const snapshotEnvelopes = structuredClone(state.envelopes);
+              setState((prev) => {
+                const envelopes = { ...prev.envelopes };
+                delete envelopes[categoria];
+                return { ...prev, envelopes };
+              });
+              showToast(`Limite de "${categoria}" removido.`, () => {
+                setState((prev) => ({ ...prev, envelopes: snapshotEnvelopes }));
+              });
+            }}
+            onOpenDefineLimit={() => setActiveModal('defineLimit')}
             onAddDebt={(debt: Omit<DebtItem, 'id'>) => {
               setState((prev) => ({
                 ...prev,
@@ -2972,6 +3001,13 @@ export default function App() {
         expenseFormCard={expenseFormCard}
         payInvoiceTarget={payInvoiceTarget}
         onConfirmPayInvoice={handleConfirmPayInvoice}
+        onSaveLimit={(categoria, total, cadencia) => {
+          setState((prev) => ({
+            ...prev,
+            envelopes: { ...prev.envelopes, [categoria]: { total, cadencia } },
+          }));
+          showToast(`Limite de "${categoria}" definido em ${fmtBRL(total)} por mês.`);
+        }}
         onNavigate={(tab) => setActiveTab(tab)}
         onTogglePrivacyMode={() => setPrivacyMode((current) => !current)}
         onToggleDarkMode={() => setDarkMode((current) => !current)}

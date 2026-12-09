@@ -86,3 +86,50 @@ test('DESKTOP-18: resumo, limites e filtros preservam os dados e comandos', asyn
   await panel.getByRole('button', { name: 'Pagas (3)', exact: true }).click();
   await expect(panel.getByTestId('expense-item')).toHaveCount(3);
 });
+
+test('DESKTOP-26: limites por categoria podem ser definidos, avisam quando estouram e podem ser removidos', async ({ page }) => {
+  await openExpenses(page);
+  const panel = page.locator('#tabpanel-despesas');
+  const limites = panel.getByTestId('expense-limits');
+
+  // Os limites do demo agora são um por categoria
+  await expect(limites.getByRole('progressbar', { name: 'Consumo do envelope Alimentação' })).toBeVisible();
+  await expect(limites.getByText('Teto: R$ 1.000,00', { exact: true })).toBeVisible();
+
+  // Define um limite para uma categoria que ainda não tinha
+  await limites.getByRole('button', { name: 'Definir Limite', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Categoria do limite', { exact: true }).selectOption({ label: 'Saúde' });
+  await dialog.getByLabel('Limite mensal (R$)', { exact: true }).fill('200');
+  await dialog.getByLabel('Cadência do limite', { exact: true }).selectOption({ label: 'Mensal (1x no mês)' });
+  await dialog.getByRole('button', { name: 'Salvar Limite', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const limiteSaude = limites.getByRole('progressbar', { name: 'Consumo do envelope Saúde' });
+  await expect(limiteSaude).toBeVisible();
+  await expect(limites.getByText('Teto: R$ 200,00', { exact: true })).toBeVisible();
+
+  // Uma despesa que estoura o limite avisa na hora e aparece no cartão da categoria
+  await panel.getByRole('button', { name: 'Nova despesa', exact: true }).click();
+  const form = page.getByRole('dialog');
+  await page.fill('#exp-desc', 'Consulta no dentista');
+  await page.fill('#exp-val', '250');
+  await page.selectOption('#exp-cat', 'Saúde');
+  await form.getByRole('button', { name: 'Registrar Gasto', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Saúde passou do limite em R$ 50,00');
+  await expect(limites.getByText('Excedeu R$ 50,00', { exact: true })).toBeVisible();
+  await expect(limiteSaude).toHaveAttribute('aria-valuenow', '100');
+
+  const depoisDoGasto = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? 'null'),
+    STORAGE_KEY
+  );
+  expect(depoisDoGasto.envelopes['Saúde']).toEqual({ total: 200, cadencia: 'mensal' });
+
+  // Remover o limite pode ser desfeito (o toast anterior pode ainda estar saindo de cena)
+  await limites.getByRole('button', { name: 'Remover limite de Saúde', exact: true }).click();
+  await expect(limiteSaude).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Limite de "Saúde" removido');
+  await page.getByRole('status').getByRole('button', { name: 'Desfazer', exact: true }).last().click();
+  await expect(limiteSaude).toBeVisible();
+});

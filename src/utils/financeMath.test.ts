@@ -45,6 +45,7 @@ import {
   MAX_LEDGER_ITEMS,
   appendLedgerEntry,
   evaluatePocketPurchase,
+  evaluateCategoryLimit,
   getCardInvoiceDates,
   payCardInvoice,
   summarizeCardInvoice,
@@ -1885,4 +1886,82 @@ test('53. payCardInvoice sem conta válida apenas marca como paga, e estornar um
   assert.equal(estornada.bancos[0].saldo, 800);
   assert.equal(estornada.despesas[0].paga, false);
   assert.equal(estornada.despesas[1].paga, true);
+});
+
+test('54. evaluateCategoryLimit classifica o gasto em relação ao limite com centavos exatos', () => {
+  // Dentro do limite
+  const dentro = evaluateCategoryLimit(400, 100);
+  assert.equal(dentro.status, 'dentro');
+  assert.equal(dentro.remaining, 300);
+  assert.equal(dentro.pctUsed, 25);
+
+  // A partir de 80% do limite fica em atenção; gastar exatamente o limite ainda é atenção
+  assert.equal(evaluateCategoryLimit(400, 319.99).status, 'dentro');
+  assert.equal(evaluateCategoryLimit(400, 320).status, 'atencao');
+  assert.equal(evaluateCategoryLimit(400, 400).status, 'atencao');
+  assert.equal(evaluateCategoryLimit(400, 400.01).status, 'excedido');
+
+  // Centavos exatos: 0,1 + 0,2 consumidos de um limite de 0,3 não estouram por erro de ponto flutuante
+  const centavos = evaluateCategoryLimit(0.3, 0.1 + 0.2);
+  assert.equal(centavos.status, 'atencao');
+  assert.equal(centavos.remaining, 0);
+
+  // Percentual não passa de 100 e o excedente volta com sinal trocado
+  assert.deepEqual(evaluateCategoryLimit(200, 250), { remaining: -50, pctUsed: 100, status: 'excedido' });
+
+  // Limite zero: nada gasto está dentro; qualquer gasto excede
+  assert.deepEqual(evaluateCategoryLimit(0, 0), { remaining: 0, pctUsed: 0, status: 'dentro' });
+  assert.equal(evaluateCategoryLimit(0, 10).status, 'excedido');
+
+  // Gasto negativo ou inválido não gera crédito
+  assert.equal(evaluateCategoryLimit(100, -50).remaining, 100);
+  assert.equal(evaluateCategoryLimit(100, Number.NaN).remaining, 100);
+});
+
+test('55. normalizeState migra os envelopes fixos para limites por categoria', () => {
+  const envelopesFixos = {
+    supermercado: { total: 600, cadencia: 'semanal' },
+    lazer: { total: 400, cadencia: 'fds' },
+    combustivel: { total: 300, cadencia: 'quinzenal' },
+  };
+  const limitesEsperados = {
+    'Alimentação': { total: 600, cadencia: 'semanal' },
+    Lazer: { total: 400, cadencia: 'fds' },
+    Transporte: { total: 300, cadencia: 'quinzenal' },
+  };
+
+  // Backup 4.x com as três chaves antigas
+  const atual = normalizeState({ envelopes: envelopesFixos });
+  assert.deepEqual(atual.envelopes, limitesEsperados);
+
+  // Backup legado 3.4 (envelopesOrcamentarios) segue o mesmo caminho
+  const legado = normalizeState({ schemaVersion: '3.4', envelopesOrcamentarios: envelopesFixos });
+  assert.deepEqual(legado.envelopes, limitesEsperados);
+
+  // Estado sem envelopes mantém os três limites iniciais, agora por categoria
+  assert.deepEqual(normalizeState({}).envelopes, {
+    'Alimentação': { total: 0, cadencia: 'semanal' },
+    Lazer: { total: 0, cadencia: 'fds' },
+    Transporte: { total: 0, cadencia: 'semanal' },
+  });
+});
+
+test('56. normalizeState só aceita categorias válidas como chave de limite', () => {
+  // Payload tratado como não confiável: chaves de protótipo precisam ser ignoradas
+  const bruto = JSON.parse(
+    '{"envelopes":{"Saúde":{"total":200,"cadencia":"mensal"},"Educação":{"total":150,"cadencia":"cadencia-inventada"},"supermercado":{"total":600,"cadencia":"semanal"},"__proto__":{"total":999999,"cadencia":"mensal"},"constructor":{"total":888888,"cadencia":"mensal"},"toString":{"total":777777,"cadencia":"mensal"},"Categoria Inventada":{"total":123456,"cadencia":"mensal"},"lazer":"não é um objeto","Transporte":{"total":-50,"cadencia":"mensal"}}}'
+  );
+
+  const norm = normalizeState(bruto);
+  assert.deepEqual(norm.envelopes, {
+    'Saúde': { total: 200, cadencia: 'mensal' },
+    'Educação': { total: 150, cadencia: 'mensal' },
+    'Alimentação': { total: 600, cadencia: 'semanal' },
+    Transporte: { total: 0, cadencia: 'mensal' },
+  });
+  assert.equal(({} as Record<string, unknown>).total, undefined);
+  assert.equal(Object.getPrototypeOf(norm.envelopes), Object.prototype);
+
+  // A leitura é idempotente
+  assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(norm))), norm);
 });

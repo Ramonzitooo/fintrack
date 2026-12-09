@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
+import { AppState, fmtBRL, formatMonthYear, type EnvelopeConfig } from '../utils/storage';
 import {
   classifyExpenseDueStatus,
   DebtItem,
   ExpenseDueStatus,
   ExpenseItem,
   ExtraIncomeItem,
+  evaluateCategoryLimit,
   isEssentialCategory,
   parseDecimalBR,
   simulateDebtPayoff,
@@ -111,15 +112,17 @@ interface ExpensesTabProps {
   onDeleteExpense: (expenseId: string) => void;
   onSyncTemplateToMonth: () => void;
   onRequestEditEnvelope?: (
-    key: 'supermercado' | 'lazer' | 'combustivel',
+    categoria: ExpenseItem['categoria'],
     title: string,
     currentTotal: number
   ) => void;
   onUpdateEnvelope: (
-    key: 'supermercado' | 'lazer' | 'combustivel',
+    categoria: ExpenseItem['categoria'],
     total: number,
-    cadencia: 'semanal' | 'quinzenal' | 'mensal' | 'fds'
+    cadencia: EnvelopeConfig['cadencia']
   ) => void;
+  onRemoveEnvelope: (categoria: ExpenseItem['categoria']) => void;
+  onOpenDefineLimit: () => void;
   onAddDebt: (debt: Omit<DebtItem, 'id'>) => void;
   onDeleteDebt: (id: string) => void;
   onUpdateDebt?: (debt: DebtItem) => void;
@@ -155,6 +158,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   onSyncTemplateToMonth,
   onRequestEditEnvelope,
   onUpdateEnvelope,
+  onRemoveEnvelope,
+  onOpenDefineLimit,
   onAddDebt,
   onDeleteDebt,
   onUpdateDebt,
@@ -284,20 +289,19 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const totalPendente = sumMoney(despesasMes.filter((d) => !d.paga).map((d) => d.valor || 0));
   const pctQuitado = totalPrevisto > 0 ? Math.max(0, Math.min(100, Math.round((totalPago / totalPrevisto) * 100))) : 0;
 
-  // Gastos reais por categoria para cruzar com os Envelopes de Rotina!
-  const gastoAlimentacao = sumMoney(
-    despesasMes.filter((d) => d.categoria === 'Alimentação').map((d) => d.valor || 0)
-  );
-  const gastoLazer = sumMoney(
-    despesasMes.filter((d) => d.categoria === 'Lazer' || d.categoria === 'Assinaturas').map((d) => d.valor || 0)
-  );
-  const gastoTransporte = sumMoney(
-    despesasMes.filter((d) => d.categoria === 'Transporte').map((d) => d.valor || 0)
-  );
-
-  const envSuper = state.envelopes.supermercado;
-  const envLazer = state.envelopes.lazer;
-  const envComb = state.envelopes.combustivel;
+  // Limites por categoria cruzados com os gastos já lançados no mês
+  const limitesPorCategoria = Object.entries(state.envelopes)
+    .flatMap(([categoria, config]) =>
+      config ? [{ categoria: categoria as ExpenseItem['categoria'], config }] : []
+    )
+    .map((item) => {
+      const spent = sumMoney(
+        despesasMes.filter((d) => d.categoria === item.categoria).map((d) => d.valor || 0)
+      );
+      return { ...item, spent, ...evaluateCategoryLimit(item.config.total, spent) };
+    })
+    .sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR'));
+  const categoriasSemLimite = EXPENSE_CATEGORIES.filter((categoria) => !state.envelopes[categoria]);
 
   const divisorCadencia = (c: string) => (c === 'semanal' || c === 'fds' ? 4 : c === 'quinzenal' ? 2 : 1);
 
@@ -487,7 +491,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
           </div>
         </div>
 
-        {/* ENVELOPES SEMANAIS CONECTADOS AOS GASTOS REAIS */}
+        {/* LIMITES POR CATEGORIA CRUZADOS COM OS GASTOS DO MÊS */}
         <div
           data-testid="expense-limits"
           className="border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 xl:col-start-2 xl:row-start-3 xl:row-span-4 xl:self-start xl:bg-slate-50/60 xl:dark:bg-slate-800/20"
@@ -501,128 +505,138 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                 Compare o limite mensal com os gastos já lançados.
               </p>
             </div>
+            {categoriasSemLimite.length > 0 && (
+              <button
+                type="button"
+                onClick={onOpenDefineLimit}
+                className="min-h-[48px] sm:min-h-[44px] px-3 py-2 rounded-lg border border-emerald-700 text-emerald-700 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 sm:self-start"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Definir Limite</span>
+              </button>
+            )}
           </div>
 
+          {limitesPorCategoria.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center space-y-1">
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">Nenhum limite definido</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Defina um valor máximo por categoria para saber quanto ainda pode gastar no mês.
+              </p>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-1 gap-4">
-            {[
-              {
-                key: 'supermercado' as const,
-                title: 'Supermercado & Alimentação',
-                config: envSuper,
-                spent: gastoAlimentacao,
-                options: [
-                  { id: 'semanal', label: 'Semanal (4x)' },
-                  { id: 'quinzenal', label: 'Quinzenal (2x)' },
-                  { id: 'mensal', label: 'Mensal (1x)' },
-                ],
-              },
-              {
-                key: 'lazer' as const,
-                title: 'Lazer & Assinaturas',
-                config: envLazer,
-                spent: gastoLazer,
-                options: [
-                  { id: 'fds', label: 'Fim de Semana (4x)' },
-                  { id: 'quinzenal', label: 'Quinzenal (2x)' },
-                ],
-              },
-              {
-                key: 'combustivel' as const,
-                title: 'Combustível & Transporte',
-                config: envComb,
-                spent: gastoTransporte,
-                options: [
-                  { id: 'semanal', label: 'Semanal (4x)' },
-                  { id: 'quinzenal', label: 'Quinzenal (2x)' },
-                ],
-              },
-            ].map((item) => {
+            {limitesPorCategoria.map((item, idx) => {
               const div = divisorCadencia(item.config.cadencia);
               const metaPorCiclo = item.config.total / div;
-              const restanteMes = subMoney(item.config.total, item.spent);
-              const pctUsed =
-                item.config.total > 0
-                  ? Math.max(0, Math.min(100, Math.round((item.spent / item.config.total) * 100)))
-                  : 0;
+              const corDoStatus =
+                item.status === 'excedido'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : item.status === 'atencao'
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-emerald-700 dark:text-emerald-400';
+              const rotuloDoStatus =
+                item.status === 'excedido'
+                  ? 'Passou do limite'
+                  : item.status === 'atencao'
+                    ? 'Perto do limite'
+                    : 'Dentro do limite';
 
               return (
                 <div
-                  key={item.key}
+                  key={item.categoria}
+                  data-testid="expense-limit"
                   className="bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3"
                 >
                   <div>
-                    <div className="flex items-center justify-between text-xs">
-                      <strong className="text-slate-900 dark:text-white">{item.title}</strong>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+                        <strong className="text-slate-900 dark:text-white">{item.categoria}</strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onRequestEditEnvelope) {
+                              onRequestEditEnvelope(item.categoria, item.categoria, item.config.total);
+                            }
+                          }}
+                          className="min-h-[48px] sm:min-h-[44px] px-2 py-1 font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer privacy-val inline-flex items-center"
+                        >
+                          Teto: {fmtBRL(item.config.total)}
+                        </button>
+                      </div>
                       <button
-                        onClick={() => {
-                          if (onRequestEditEnvelope) {
-                            onRequestEditEnvelope(item.key, item.title, item.config.total);
-                          }
-                        }}
-                        className="min-h-[44px] px-2 py-1 font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer privacy-val inline-flex items-center"
+                        type="button"
+                        onClick={() => onRemoveEnvelope(item.categoria)}
+                        aria-label={`Remover limite de ${item.categoria}`}
+                        title={`Remover limite de ${item.categoria}`}
+                        className="min-h-[48px] min-w-[48px] sm:min-h-[44px] sm:min-w-[44px] p-2 shrink-0 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer inline-flex items-center justify-center rounded-lg transition-colors"
                       >
-                        Teto: {fmtBRL(item.config.total)}
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg mt-2.5">
-                      {item.options.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          aria-pressed={item.config.cadencia === opt.id}
-                          onClick={() =>
-                            onUpdateEnvelope(item.key, item.config.total, opt.id as any)
-                          }
-                          className={`min-h-[44px] flex-1 py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                            item.config.cadencia === opt.id
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+                    <select
+                      id={`expense-limit-cadencia-${idx}`}
+                      aria-label={`Cadência do limite de ${item.categoria}`}
+                      value={item.config.cadencia}
+                      onChange={(e) =>
+                        onUpdateEnvelope(item.categoria, item.config.total, e.target.value as EnvelopeConfig['cadencia'])
+                      }
+                      className="w-full min-h-[48px] sm:min-h-[44px] mt-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+                    >
+                      <option value="semanal">Semanal (4x no mês)</option>
+                      <option value="quinzenal">Quinzenal (2x no mês)</option>
+                      <option value="mensal">Mensal (1x no mês)</option>
+                      <option value="fds">Fim de semana (4x no mês)</option>
+                    </select>
                   </div>
 
                   <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between text-xs privacy-val">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs privacy-val">
                       <span className="text-slate-500 dark:text-slate-400">
                         Lançado no mês: <strong className="font-mono tabular-nums">{fmtBRL(item.spent)}</strong>
                       </span>
-                      <span
-                        className={`font-mono tabular-nums font-semibold ${
-                          restanteMes < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
-                        }`}
-                      >
-                        {restanteMes >= 0 ? `Resta ${fmtBRL(restanteMes)}` : `Excedeu ${fmtBRL(Math.abs(restanteMes))}`}
+                      <span className={`font-mono tabular-nums font-semibold ${corDoStatus}`}>
+                        {item.remaining >= 0
+                          ? `Resta ${fmtBRL(item.remaining)}`
+                          : `Excedeu ${fmtBRL(Math.abs(item.remaining))}`}
                       </span>
                     </div>
                     <div
                       className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden"
                       role="progressbar"
-                      aria-label={`Consumo do envelope ${item.title}`}
-                      aria-valuenow={pctUsed}
+                      aria-label={`Consumo do envelope ${item.categoria}`}
+                      aria-valuenow={item.pctUsed}
                       aria-valuemin={0}
                       aria-valuemax={100}
+                      aria-valuetext={`${rotuloDoStatus}: ${fmtBRL(item.spent)} de ${fmtBRL(item.config.total)}`}
                     >
                       <div
                         className={`h-full rounded-full ${
-                          restanteMes < 0 ? 'bg-rose-500' : 'bg-emerald-600'
+                          item.status === 'excedido'
+                            ? 'bg-rose-500'
+                            : item.status === 'atencao'
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-600'
                         }`}
-                        style={{ width: `${pctUsed}%` }}
+                        style={{ width: `${item.pctUsed}%` }}
                       />
                     </div>
-                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 pt-1 privacy-val">
-                      Meta por ciclo: <span className="font-mono tabular-nums">{fmtBRL(metaPorCiclo)}</span> ({div}x no mês)
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs font-semibold text-slate-700 dark:text-slate-300 pt-1 privacy-val">
+                      <span>
+                        Meta por ciclo: <span className="font-mono tabular-nums">{fmtBRL(metaPorCiclo)}</span> ({div}x
+                        no mês)
+                      </span>
+                      <span className={corDoStatus}>{rotuloDoStatus}</span>
                     </div>
                   </div>
                 </div>
               );
             })}
           </div>
+          )}
         </div>
+
 
         {/* Barra de Filtro, Categoria e Busca */}
         <div
