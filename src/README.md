@@ -17,9 +17,11 @@ Primary React 19 + TypeScript application layer orchestrating global financial s
 - `[src/App.tsx:handleSaveFireGoal]`: Maintains at most one `'aposentadoria'` caixinha in `state.caixinhas` (updating existing or inserting with `meta: 0`, `pctCDI: 105`).
 - `[src/App.tsx:handleConfirmReceiveSalary]`: Requires `state.salario.liquido > 0` before invoking `receiveSalary`.
 - `[src/App.tsx:handleSaveNewExpense]`, `[src/App.tsx:handleConfirmPayExpense]`, `[src/App.tsx:handleRefundExpense]`, `[src/App.tsx:handleEditExpenseAmount]`, `[src/App.tsx:handleDeleteExpense]`: Preserve symmetric bank balance and expense list reconciliation, with `structuredClone` snapshots for undo.
+- `[src/App.tsx:handleSaveNewExpense]`: Caps the value at `MAX_SAFE_MONEY` at the state boundary (the form and the command palette already filter it) and shows an error toast, without touching state, when an installment plan generates no entries.
+- `[src/App.tsx:handleSaveCardPurchase]`, `[src/App.tsx:handleConfirmPayInvoice]`: A card purchase is launched as pending in the competence where its invoice is due and never debits the bank; paying the invoice debits the chosen account once (`payCardInvoice`) and records a single ledger entry. Both keep `structuredClone` snapshots for undo, and a purchase is only confirmed when its entries were actually created (values are capped at `MAX_SAFE_MONEY`).
 - `[src/App.tsx:handleExportCSV]`: Prefixes CSV output with UTF-8 BOM (`\uFEFF`), uses `;` delimiter, and sanitizes all cells via `sanitizeCsvCell`.
 - `[src/App.tsx:AppModals.onImportJSON]`: Parses imported JSON with `safeJsonParse` and normalizes state with `normalizeState` before updating state.
-- `[src/App.tsx:ExpensesTab.onRequestEditEnvelope]`: Clamps envelope monthly total to `Math.max(10, newTotal)`.
+- `[src/App.tsx:ExpensesTab.onRequestEditEnvelope]`: Clamps a monthly limit edited in place to `[10, MAX_SAFE_MONEY]`; the "Definir limite" dialog refuses values above `MAX_SAFE_MONEY`.
 - `[src/App.tsx:handleTabKeyDown]`: Enforces cyclic WAI-ARIA `tablist` keyboard navigation (`ArrowRight`, `ArrowLeft`, `Home`, `End`) across `desktopTabRefs` and `mobileTabRefs`.
 
 ## Side Effects
@@ -27,7 +29,7 @@ Primary React 19 + TypeScript application layer orchestrating global financial s
 - `[src/App.tsx:useState]`, `[src/App.tsx:useEffect]`: Reads and writes `localStorage` via `loadAppState`/`saveAppState`, `'FINTRACK_PRIVACIDADE'` (`'1'|'0'`), and `'FINTRACK_M3_THEME'` (`'dark'|'light'`), and reads `window.matchMedia('(prefers-color-scheme: dark)')`.
 - `[src/App.tsx:useEffect]`: Toggles `'privacy-mode'` class on `document.body` and `'dark'` class plus `'data-theme'` attribute on `document.documentElement`.
 - `[src/App.tsx:useEffect]`: Registers global `window` `'keydown'` listener for `Ctrl/Meta+K` (toggle `'cmdk'` modal), `Escape` (close modal), `'p'` (toggle `privacyMode`), and `'n'` (open `'newExpense'` modal) when focus is outside `INPUT`/`TEXTAREA`/`SELECT`.
-- `[src/App.tsx:useEffect]`: Schedules a `5500ms` `setTimeout` to clear active toast notifications.
+- `[src/App.tsx:useEffect]`: Schedules a `setTimeout` to clear active toast notifications (`5500ms`, or `9000ms` when the toast offers undo).
 - `[src/App.tsx:handleExportJSON]`, `[src/App.tsx:handleExportCSV]`: Creates Blob URLs via `URL.createObjectURL`, triggers browser file downloads via synthetic `<a>.click()`, and revokes URLs via `URL.revokeObjectURL`.
 - `[src/App.tsx:AppModals.onImportJSON]`: Reads local user files asynchronously via `FileReader.readAsText`.
 

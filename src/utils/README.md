@@ -7,7 +7,7 @@ Deterministic financial mathematics engine, gesture physics helpers, and local s
 - `[src/utils/financeMath.ts:BankAccount]`: Exported interface for bank account entities (`id`, `nome`, `tipo`, `saldo`, `rendeJuros`, `pctCDI`).
 - `[src/utils/financeMath.ts:Caixinha]`: Exported interface for savings/goal pots (`id`, `nome`, `saldo`, `aporteMensal`, `meta`, `tipo`, `instituicao`, `pctCDI`).
 - `[src/utils/financeMath.ts:CreditCard]`: Exported interface for credit card entities (`id`, `nome`, `diaCorte`, `diaVencimento`, `beneficio`, `limiteTotal`, `faturaAtual`).
-- `[src/utils/financeMath.ts:ExpenseItem]`: Exported interface for monthly expense records (`id`, `moldeId`, `descricao`, `valor`, `diaVencimento`, `paga`, `categoria`, `natureza`, `dataPagamento`, `contaOrigem`, `contaOrigemId`, `formaPagamento`).
+- `[src/utils/financeMath.ts:ExpenseItem]`: Exported interface for monthly expense records (`id`, `moldeId`, `descricao`, `valor`, `diaVencimento`, `paga`, `categoria`, `natureza`, `dataPagamento`, `contaOrigem`, `contaOrigemId`, `formaPagamento`), with optional `cartaoId` and `dataCompra` linking a credit card purchase to its card and purchase date.
 - `[src/utils/financeMath.ts:RecurringExpenseTemplate]`: Exported interface for recurring fixed expense templates (`id`, `descricao`, `valorPadrao`, `diaVencimento`, `categoria`, `ativa`).
 - `[src/utils/financeMath.ts:PayrollItem]`: Exported interface for payroll earnings/deductions (`id`, `nome`, `valor`).
 - `[src/utils/financeMath.ts:DebtItem]`: Exported interface for debt records (`id`, `nome`, `saldoDevedor`, `taxaJurosMensal`, `parcelaMinima`).
@@ -27,6 +27,10 @@ Deterministic financial mathematics engine, gesture physics helpers, and local s
 - `[src/utils/financeMath.ts:applyExpensePaymentToAccount]`: Subtracts a non-negative expense amount from a bank account balance rounded to 2 decimal places.
 - `[src/utils/financeMath.ts:refundExpensePaymentToAccount]`: Adds a non-negative expense amount back to a bank account balance rounded to 2 decimal places.
 - `[src/utils/financeMath.ts:calculateCreditCardGraceDays]`: Computes `daysToPay` and `statusLabel` (`'Melhor Janela'` | `'Prazo Médio'` | `'Fatura Quase Fechando'`) for a credit card purchase.
+- `[src/utils/financeMath.ts:getCardInvoiceDates]`: Returns the `closeDate` and `dueDate` of the invoice a purchase made on the reference date belongs to.
+- `[src/utils/financeMath.ts:summarizeCardInvoice]`: Groups a card's unpaid purchases into the open invoice, the next closed invoice to pay (`due`) and future cycles, with totals in exact cents.
+- `[src/utils/financeMath.ts:payCardInvoice]`: Pays an invoice: debits the chosen `BankAccount` once by the exact total and marks every pending purchase of the invoice as paid on that account.
+- `[src/utils/financeMath.ts:evaluateCategoryLimit]`: Compares a category's spent amount with its monthly limit, returning `remaining`, `pctUsed` and `status` (`'dentro' | 'atencao' | 'excedido'`).
 - `[src/utils/financeMath.ts:simulateCashVsInstallments]`: Compares paying cash with a discount vs. interest-free installments invested in CDI, returning `verdict` (`'PARCELAR'` | `'A_VISTA'` | `'EMPATE'`) and `breakEvenDiscountPct`.
 - `[src/utils/financeMath.ts:calculateOfficialPayrollTaxes]`: Calculates progressive Brazilian CLT INSS and IRRF taxes, `effectiveTaxRatePct`, and `estimatedNetSalary`.
 - `[src/utils/financeMath.ts:parseQuickExpenseCommand]`: Parses a natural language string into `{ descricao, valor, categoria, formaPagamento }` or `null`.
@@ -45,7 +49,7 @@ Deterministic financial mathematics engine, gesture physics helpers, and local s
 - `[src/utils/financeMath.ts:shouldDismissSheetOnRelease]`: Determines whether a dragged modal/sheet should dismiss based on `dragOffsetY`, `velocityY`, and `thresholdPx`.
 - `[src/utils/storage.ts:STORAGE_KEY]`: Constant `'APP_FINANCEIRO_V2_DATA'` used as `localStorage` key.
 - `[src/utils/storage.ts:HistoricalPayroll]`: Exported interface for historical payslip entries.
-- `[src/utils/storage.ts:EnvelopeConfig]`: Exported interface for budget envelope configuration (`total`, `cadencia`).
+- `[src/utils/storage.ts:EnvelopeConfig]`: Exported interface for a per-category monthly limit (`total`, `cadencia`).
 - `[src/utils/storage.ts:AppState]`: Exported interface representing the complete persisted application state.
 - `[src/utils/storage.ts:DEFAULT_STATE]`: Exported default `AppState` constant with initial seed data.
 - `[src/utils/storage.ts:safeJsonParse]`: Parses JSON while stripping `__proto__`, `constructor`, and `prototype` keys.
@@ -68,11 +72,13 @@ Deterministic financial mathematics engine, gesture physics helpers, and local s
 - `[src/utils/financeMath.ts:calculateOfficialPayrollTaxes]`: Uses progressive INSS brackets capped at `8157.41` and chooses the larger deduction between legal deductions (`INSS + dependents * 189.59`) and simplified discount (`607.20`) for IRRF.
 - `[src/utils/financeMath.ts:executeGoalTransfer]`: Withdrawals are capped at the target `Caixinha`'s current non-negative balance (`Math.min(rawVal, Math.max(0, targetCx.saldo))`), and `Caixinha` balance is never reduced below `0`.
 - `[src/utils/financeMath.ts:payExpenseInList]`: No-op if `expenseId` is not found or `target.paga` is already `true`.
+- `[src/utils/financeMath.ts:summarizeCardInvoice]`: A purchase belongs to the invoice of its competence (`'YYYY-MM'`) month, and each invoice's due date follows the card's current `diaVencimento`, so correcting the card's due day never drops already launched purchases from their invoice.
+- `[src/utils/financeMath.ts:payCardInvoice]`: Revalidates every item against the current lists, skipping items already paid or missing; the bank is debited only when `bankId` resolves and the total is positive, so the same invoice cannot be paid twice.
 - `[src/utils/financeMath.ts:refundExpenseInList]`: No-op if `expenseId` is not found or `target.paga` is `false`.
 - `[src/utils/financeMath.ts:shouldDismissSheetOnRelease]`: Always returns `false` if upward release `velocityY < -80`, regardless of `dragOffsetY`.
 - `[src/utils/storage.ts:safeJsonParse]`: Strips `__proto__`, `constructor`, and `prototype` keys during JSON parsing to prevent prototype pollution.
 - `[src/utils/storage.ts:sanitizeCsvCell]`: Prefixes cells starting with `=`, `+`, `-`, `@`, `\t`, `\r`, or `|` with a single quote (`'`) and wraps RFC 4180 escaped content in double quotes.
-- `[src/utils/storage.ts:normalizeState]`: Enforces `'YYYY-MM'` regex (`/^\d{4}-\d{2}$/`) on `competenciaAtual` and `despesasPorMes` keys, clamps `diaVencimento` and `diaFixo` to `[1, 31]`, clamps debt/payroll/expense amounts to `>= 0`, and recomputes `salario.bruto`, `descontosTotal`, and `liquido` (`>= 0`) from items.
+- `[src/utils/storage.ts:normalizeState]`: Enforces `'YYYY-MM'` regex (`/^\d{4}-\d{2}$/`) on `competenciaAtual` and `despesasPorMes` keys, clamps `diaVencimento` and `diaFixo` to `[1, 31]`, clamps debt/payroll/expense amounts to `>= 0`, and recomputes `salario.bruto`, `descontosTotal`, and `liquido` (`>= 0`) from items. A `cartaoId` is kept only when it points to an existing card and `dataCompra` only when it is a real calendar date on a card purchase. `envelopes` accepts only expense categories as keys; the legacy fixed keys (`supermercado`, `lazer`, `combustivel`) migrate to `Alimentação`, `Lazer` and `Transporte`. The result is idempotent: normalizing an already normalized state returns the same state.
 
 ## Side Effects
 - `[src/utils/storage.ts:loadAppState]`: Reads from browser `localStorage` via `localStorage.getItem(STORAGE_KEY)`.

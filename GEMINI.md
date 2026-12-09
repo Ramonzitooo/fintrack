@@ -33,7 +33,7 @@ A aplicação opera em duas frentes interoperáveis:
 │ • Versão Legado:   HTML5 + CSS3 + JS Vanilla autocontido (app.html)    │
 │ • Armazenamento:   Web Storage (localStorage) + Cofre AES-256-GCM      │
 │ • PWA & Blindagem: Offline-First (Service Worker + CSP + zero fontes externas) │
-│ • Testes & CI/CD:  Node.js Native Test Suite (89 testes unitários TS: 45 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath + 6 suítes legado) │
+│ • Testes & CI/CD: Node.js Native Test Suite (101 testes unitários TS: 57 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath + 6 suítes legado) │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -95,7 +95,7 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
       ├── 3. Caixinhas & Aposentadoria (Metas & FIRE)
       ├── 4. Contracheque (Folha, Horas de Vida & Deduções)
       ├── 5. Cartões (Melhor Cartão & Simulador CDI)
-      ├── 6. Despesas (Lançamentos, Envelopes & Molde)
+      ├── 6. Despesas (Lançamentos, Limites & Molde)
       └── 7. Impostos & RTC [Opcional] (CBS/IBS/IS, Simples, XML NFS-e/DANFSe)
 ```
 
@@ -135,13 +135,14 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
    * Cadastro e **edição inline (CRUD)** de cartões com dias de fechamento/corte de fatura, dias de vencimento, limite e programa de fidelidade/pontos.
    * **Algoritmo da Janela de Ouro:** Aponta qual cartão oferece o maior prazo sem juros para uma compra realizada na data atual (até 35 a 40 dias de prazo).
    * **Simulador À Vista vs. Parcelado + CDI:** Avalia matematicamente se o desconto à vista supera o rendimento obtido ao manter o dinheiro na conta rendendo 100% do CDI durante as parcelas.
+   * **Fatura Calculada e Pagamento da Fatura:** As compras lançadas no cartão entram como pendentes no mês em que a fatura vence e montam a fatura sozinha; a fatura fechada a pagar é quitada com um único débito na conta escolhida, com desfazer.
 
-6. **Despesas, Receitas Avulsas, Envelopes & Dívidas (`tab-despesas`):**
+6. **Despesas, Receitas Avulsas, Limites por Categoria & Dívidas (`tab-despesas`):**
    * Monitor da competência ativa: Total lançado, contas já quitadas, contas pendentes e progresso de quitação.
    * **Parcelas Multi-Mês (1x a 48x):** Geração automática de parcelas distribuídas nas competências futuras (`generateInstallmentExpenses`), com preservação de grupo de parcelamento e ajuste de centavos na primeira parcela.
    * **Receitas Avulsas Mensais (`receitasPorMes`):** Cadastro, marcação de recebimento e exclusão de entradas extras integradas ao fluxo de caixa.
    * **Simulador de Quitação de Dívidas (Avalanche vs. Bola de Neve) com Edição Inline:** Comparação determinística (`simulateDebtPayoff`) entre priorização por maior taxa de juros (*Avalanche*) e menor saldo devedor (*Bola de Neve*), exibindo prazo, juros totais, ordem de quitação e **edição inline de dívidas** com validação defensiva.
-   * **Fatiador Semanal de Envelopes:** Decomposição dos gastos variáveis mensais em metas de consumo semanal ou quinzenal para Supermercado, Lazer e Combustível.
+   * **Limites por Categoria:** Teto mensal para qualquer categoria de despesa, comparado aos lançamentos do mês, com cadência semanal, quinzenal, mensal ou de fim de semana que divide o limite em metas por ciclo. Os envelopes fixos antigos (supermercado, lazer e combustível) são migrados automaticamente para Alimentação, Lazer e Transporte.
    * **Lançamento Rápido em 1 Toque:** Chips ergonômicos com atalhos de valor e despesas de rotina.
    * **Molde de Despesas Fixas Recorrentes:** Cadastro de despesas molde (aluguel, condomínio, internet, luz) que são replicadas automaticamente a cada nova competência mensal.
    * Listagem de lançamentos com **busca textual, filtros de status/categoria, badges de vencimento (Vencida / Vence em breve / Paga)**, **edição inline (CRUD)** e estorno automático com recomposição do saldo da conta bancária de débito.
@@ -268,7 +269,7 @@ Nenhuma funcionalidade, tela ou refatoração é considerada concluída (`STATUS
 3. **Aval de Acessibilidade (`@M3UX`):** Verificação de contraste WCAG 2.2 AA, alvos de 48px e vedação completa de saldos no modo privacidade.
 
 ### 6.3. Lei de Verificação Prévia
-Nenhuma conclusão de tarefa pode ser declarada sem evidência de teste executado no terminal. A suíte de testes do projeto (37 testes unitários TS: 28 `financeMath` + 9 `cryptoVault`, além das suítes legado) deve rodar e retornar código 0 antes de qualquer entrega:
+Nenhuma conclusão de tarefa pode ser declarada sem evidência de teste executado no terminal. A suíte de testes do projeto (101 testes unitários TS: 57 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath`, além das suítes legado) deve rodar e retornar código 0 antes de qualquer entrega:
 
 ```powershell
 npm run lint; npm test; node tests/audit.js; node tests/backup_structure.test.js; node tests/financial_math.test.js
@@ -298,7 +299,7 @@ PROJETOS/APPS/APP FINANCEIRO/
 │   ├── main.tsx                 # Ponto de entrada React
 │   ├── README.md                # Contrato EGM do pacote src
 │   ├── components/              # Componentes das 6 abas principais + 7ª aba opcional Impostos & RTC, modais (AppModals) e diagnóstico
-│   └── utils/                   # Matemática financeira (financeMath.ts), Cofre AES-256-GCM (cryptoVault.ts), persistência (storage.ts) e 37 testes unitários TS (28 financeMath + 9 cryptoVault)
+│   └── utils/                   # Matemática financeira (financeMath.ts), Cofre AES-256-GCM (cryptoVault.ts), persistência (storage.ts) e 101 testes unitários TS (57 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
 ├── scripts/
 │   └── build-standalone.js      # Empacotador do bundle autocontido (dist/standalone.html e app.html)
 ├── public/

@@ -50,12 +50,13 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 
 ### 5. 💳 Cartões de Crédito & Simulador À Vista vs. Parcelado
 - **Melhor Cartão Hoje & CRUD Inline**: Cadastro e edição inline de cartões (corte, vencimento, limite), calculando dinamicamente os dias reais de fôlego entre fechamento e vencimento.
+- **Fatura que monta sozinha**: a compra no cartão é lançada pela data da compra e entra como pendente na competência em que a fatura vence; a aba mostra a fatura em abertura (compras, total e prazo de fechamento), a fatura fechada a pagar e a conferência com o valor informado no app do banco. **Pagar Fatura** debita a conta escolhida uma única vez e permite desfazer.
 - **Simulador Matemático À Vista vs. Parcelado + CDI**: Compara o desconto à vista contra manter o valor investido a % do CDI enquanto quita as parcelas.
 
-### 6. 🧾 Despesas, Envelopes Vivos & Quitador de Dívidas
+### 6. 🧾 Despesas, Limites por Categoria & Quitador de Dívidas
 - **Molde de Contas Recorrentes, Parcelas Multi-Mês, Busca/Filtros & CRUD Inline**: Clona despesas fixas automaticamente por competência, suporta **parcelamento multi-mês (1x a 48x)** distribuído automaticamente nas competências futuras, **busca textual, filtros de status/categoria, badges de vencimento (Vencida / Vence em breve / Paga)**, edição inline de lançamentos e quitação/estorno contábil simétrico.
 - **Receitas Avulsas**: Controle mensal de entradas extras (freelances, bônus, reembolsos) com marcação de recebimento e reconciliação no fluxo de caixa.
-- **Envelopes de Rotina**: Controle semanal/quinzenal/FDS para Supermercado, Lazer e Transporte conectado aos lançamentos reais do mês.
+- **Limites por Categoria**: teto mensal para qualquer categoria de despesa, comparado aos lançamentos reais do mês, com cadência semanal, quinzenal, mensal ou de fim de semana; avisa na hora quando um gasto faz a categoria estourar, e os envelopes fixos antigos são migrados automaticamente.
 - **Simulador de Quitação de Dívidas (*Avalanche* vs. *Bola de Neve*) com Edição Inline**: Compara matematicamente *Avalanche* (maior taxa de juros) contra *Bola de Neve* (menor saldo), exibindo prazo total, ordem de quitação, economia de juros e **edição inline de dívidas** com validação defensiva.
 - **Command Palette (`Ctrl + K`)**: Lançamento rápido por linguagem natural (ex.: `"almoço 45,90 pix"`).
 
@@ -118,7 +119,7 @@ O **FinTrack** é uma aplicação de planejamento financeiro e gestão patrimoni
 
 ## System Verification
 
-- Run: `npm test` (89 testes unitários TS: 45 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath`)
+- Run: `npm test` (101 testes unitários TS: 57 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath`)
 - Typecheck: `npm run lint` (`tsc --noEmit` em modo `strict`)
 - Build & Standalone Bundle: `npm run build`
 - Legacy & Integration Suite:
@@ -144,7 +145,7 @@ npm run dev
 # 3. Verificação de tipos TypeScript
 npm run lint
 
-# 4. Executar os 90 testes unitários TS (46 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
+# 4. Executar os 101 testes unitários TS (57 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
 npm test
 
 # 5. Build de produção e geração do standalone (saída em dist/ e ./app.html)
@@ -166,7 +167,27 @@ Quick wins de experiência web moderna aplicados ao projeto (referência: guias 
 5. **CSP endurecida em produção** — `scripts/apply-csp.js` (encadeado no `build`) substitui `script-src 'unsafe-inline'` pelos hashes SHA-256 dos scripts inline no `dist/index.html`; o standalone embute os hashes do tema + bundle. `style-src` mantém `'unsafe-inline'` de forma deliberada (a lib `motion` injeta `<style>` escopados em runtime). Verificação: `node scripts/verify-csp.mjs dist/index.html`.
 6. **Armazenamento persistente** — `navigator.storage.persist()` é solicitado no primeiro carregamento, protegendo o localStorage (única fonte de verdade do cofre zero-knowledge) contra descarte sob pressão de disco, com toast informativo único por sessão.
 
-**Validação da onda:** `npm run lint` + `npm test` + suíte do CI + 146 testes e2e Playwright verdes; smoke test do build (`scripts/smoke-dist.mjs` e `scripts/smoke-onda1.mjs`) com zero erros de console sob a CSP endurecida, incluindo lançamento de despesa com vírgula e fluxo completo de instalação.
+**Validação da onda:** `npm run lint` + `npm test` + suíte do CI + smoke test do build (`scripts/smoke-dist.mjs` e `scripts/smoke-onda1.mjs`) com zero erros de console sob a CSP endurecida, incluindo lançamento de despesa com vírgula e fluxo completo de instalação.
+
+> *Correção (09/12/2026): este texto afirmava "146 testes e2e Playwright verdes". Esse número não foi verificado na entrega da Onda 1 e estava incorreto. O estado atual da suíte e2e está na seção da Onda 2.*
+
+---
+
+## 🧾 Onda 2 — Fatura de Cartão Automática & Limites por Categoria
+
+Fechamento do ciclo do cartão e orçamento por categoria, sem novo dado manual para preencher:
+
+1. **Compra vinculada ao cartão** — o formulário "Registrar Gasto" ganhou "Forma de pagamento". Escolhendo o cartão, o campo de vencimento vira "Data da compra" e o lançamento entra como pendente na competência em que a fatura vence, pela regra de fechamento que o simulador já usava. O banco só é debitado quando a fatura é paga. No Ctrl+K, escrever "cartão" vincula a compra ao cartão (com mais de um cadastrado, o app oferece um lançamento por cartão).
+2. **Fatura calculada** — a aba Cartões mostra a fatura em abertura (compras, total e prazo de fechamento), a fatura fechada a pagar e a conferência com o valor informado no app do banco. O limite responde ao maior dos dois valores. Cada compra pertence à fatura do mês em que vence, então corrigir o dia de vencimento do cartão não tira da fatura o que já foi lançado.
+3. **Pagar Fatura** — a fatura fechada é quitada com um único débito na conta escolhida, marcando cada compra como paga nessa conta e registrando uma única movimentação no extrato, com desfazer.
+4. **Limites por categoria** — os três envelopes fixos viraram um limite por categoria de despesa (qualquer uma da lista), com cadência que divide o limite em metas por ciclo. Um gasto que faz a categoria cruzar o limite é avisado na hora. Valores acima do teto aceito pelo app são recusados no formulário, com orientação.
+5. **Acessibilidade** — grupos nomeados da navegação principal restaurados; o foco volta para um lugar previsível quando o botão acionado sai da tela (pagar fatura, primeira compra, remover limite); contraste e alvos de toque revisados nos componentes da onda; o botão "Desfazer" dos avisos passou a ter 44 px e os avisos com desfazer duram 9 s.
+
+**Compatibilidade dos dados:** estados e backups antigos abrem normalmente, e os envelopes fixos migram para categorias na primeira leitura. O caminho inverso não é seguro: uma versão anterior a esta onda, ao abrir um estado gravado por ela, descarta os vínculos de cartão e **zera os limites por categoria**. Exporte um backup antes de alternar entre versões.
+
+**Validação da onda:** tudo o que o CI roda (`npm run lint`, 101 testes unitários, `tests/audit.js`, `tests/backup_structure.test.js`, `tests/financial_math.test.js`, `npm audit`, `npm run build` e `tests/verify_theme_css.test.js`), mais os smoke tests do build e a suíte e2e Playwright: 190 testes, 189 passando. A única falha é a `DESKTOP-08` (altura da página da Visão geral em desktop, 3115 px contra o teto de 3000 do teste), que já falhava antes da onda e depende de uma decisão de layout. A suíte e2e não roda no CI; o comando é `npx playwright test`.
+
+**Revisão independente:** a onda foi revisada por um revisor de segurança (aprovou, com dois avisos) e por um revisor de acessibilidade (reprovou com três vetos: contraste de 4,33:1 no texto de limite estourado, foco perdido ao pagar fatura e foco perdido ao remover limite). Os vetos, os avisos de segurança (valores sem teto) e a correção da fatura nasceram de testes que falhavam antes de cada correção e passam depois dela.
 
 ---
 
