@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AppState, fmtBRL, formatMonthYear, type EnvelopeConfig } from '../utils/storage';
 import {
   classifyExpenseDueStatus,
@@ -302,6 +302,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
     })
     .sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR'));
   const categoriasSemLimite = EXPENSE_CATEGORIES.filter((categoria) => !state.envelopes[categoria]);
+  // Remover um limite tira da tela o botão acionado: o foco vai para o título da seção
+  const limitesRef = useRef<HTMLHeadingElement | null>(null);
 
   const divisorCadencia = (c: string) => (c === 'semanal' || c === 'fds' ? 4 : c === 'quinzenal' ? 2 : 1);
 
@@ -498,7 +500,11 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm xl:text-base font-bold text-slate-900 dark:text-white">
+              <h2
+                ref={limitesRef}
+                tabIndex={-1}
+                className="text-sm xl:text-base font-bold text-slate-900 dark:text-white"
+              >
                 Limites por categoria
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -531,7 +537,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               const metaPorCiclo = item.config.total / div;
               const corDoStatus =
                 item.status === 'excedido'
-                  ? 'text-rose-600 dark:text-rose-400'
+                  ? 'text-rose-700 dark:text-rose-400'
                   : item.status === 'atencao'
                     ? 'text-amber-700 dark:text-amber-400'
                     : 'text-emerald-700 dark:text-emerald-400';
@@ -566,7 +572,10 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => onRemoveEnvelope(item.categoria)}
+                        onClick={() => {
+                          onRemoveEnvelope(item.categoria);
+                          limitesRef.current?.focus();
+                        }}
                         aria-label={`Remover limite de ${item.categoria}`}
                         title={`Remover limite de ${item.categoria}`}
                         className="min-h-[48px] min-w-[48px] sm:min-h-[44px] sm:min-w-[44px] p-2 shrink-0 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer inline-flex items-center justify-center rounded-lg transition-colors"
@@ -605,7 +614,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                     <div
                       className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden"
                       role="progressbar"
-                      aria-label={`Consumo do envelope ${item.categoria}`}
+                      aria-label={`Consumo do limite de ${item.categoria}`}
                       aria-valuenow={item.pctUsed}
                       aria-valuemin={0}
                       aria-valuemax={100}
@@ -614,10 +623,10 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                       <div
                         className={`h-full rounded-full ${
                           item.status === 'excedido'
-                            ? 'bg-rose-500'
+                            ? 'bg-rose-600 dark:bg-rose-400'
                             : item.status === 'atencao'
-                              ? 'bg-amber-500'
-                              : 'bg-emerald-600'
+                              ? 'bg-amber-700 dark:bg-amber-500'
+                              : 'bg-emerald-700 dark:bg-emerald-500'
                         }`}
                         style={{ width: `${item.pctUsed}%` }}
                       />

@@ -138,7 +138,7 @@ test('DESKTOP-22: compra lançada no cartão alimenta a fatura calculada sem deb
   await expect(dialog.locator('#exp-compra')).toBeVisible();
   await page.fill('#exp-desc', 'Janta no restaurante');
   await page.fill('#exp-val', '85,90');
-  await dialog.getByRole('button', { name: 'Registrar Gasto', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Registrar Compra', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 
   const cartao = panel.getByTestId('card-item').first();
@@ -292,4 +292,102 @@ test('DESKTOP-25: pagar a fatura fechada debita a conta uma única vez e o desfa
   expect(restaurado.despesasPorMes['2020-03'].every((d: { paga: boolean }) => d.paga === false)).toBe(true);
   expect(restaurado.movimentacoes).toHaveLength(lancamentosAntes);
   await expect(cartao.getByText(/Fatura a pagar/)).toContainText('R$ 300,50');
+});
+
+// O botão de envio é localizado pelo tipo: o rótulo (Gasto x Compra) é coberto pelo INVOICE-02
+const enviarFormularioDeCompra = (page: Page) =>
+  page.getByRole('dialog').locator('button[type="submit"]').click();
+
+const registrarPrimeiraCompraNoCartao = async (page: Page) => {
+  await page.getByTestId('card-item').first().getByRole('button', { name: 'Registrar Compra no Cartão', exact: true }).click();
+  await page.fill('#exp-desc', 'Janta no restaurante');
+  await page.fill('#exp-val', '85,90');
+  await enviarFormularioDeCompra(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+};
+
+const contarDespesas = (state: { despesasPorMes: Record<string, unknown[]> } | null) =>
+  Object.values(state?.despesasPorMes ?? {}).reduce((total, lista) => total + lista.length, 0);
+
+test('DESKTOP-26: corrigir o dia de vencimento do cartão não tira da fatura as compras já lançadas', async ({ page }) => {
+  await openCards(page);
+  await registrarPrimeiraCompraNoCartao(page);
+
+  const cartao = page.locator('#tabpanel-cartoes').getByTestId('card-item').first();
+  const listaDaFatura = cartao.getByRole('list', { name: 'Compras na fatura aberta de Nubank Ultravioleta' });
+  await expect(listaDaFatura.getByText('Janta no restaurante', { exact: true })).toBeVisible();
+
+  // O dia de vencimento foi digitado errado no cadastro: o usuário corrige de 17 para 12
+  await cartao.getByRole('button', { name: 'Editar cartão Nubank Ultravioleta', exact: true }).click();
+  await cartao.getByLabel('Dia de Vencimento', { exact: true }).fill('12');
+  await cartao.getByRole('button', { name: 'Salvar Cartão', exact: true }).click();
+  await expect(cartao.getByText('Vencimento: dia', { exact: false })).toContainText('12');
+
+  // A compra continua na fatura em abertura, que agora vence no dia corrigido
+  await expect(listaDaFatura.getByText('Janta no restaurante', { exact: true })).toBeVisible();
+  await expect(cartao.getByText('1 compra lançada', { exact: false })).toBeVisible();
+  await expect(cartao.getByText(/Fatura a pagar/)).toHaveCount(0);
+});
+
+test('DESKTOP-27: pagar a fatura devolve o foco para o cartão quando o botão de pagar sai da tela', async ({ page }) => {
+  const fixture = createDemoSampleState();
+  fixture.despesasPorMes['2020-03'] = [
+    {
+      id: 'fat_unica',
+      moldeId: null,
+      descricao: 'Compra antiga',
+      valor: 120,
+      diaVencimento: 17,
+      paga: false,
+      categoria: 'Lazer',
+      dataPagamento: null,
+      contaOrigem: null,
+      contaOrigemId: null,
+      cartaoId: 'card_demo_nubank',
+      dataCompra: '2020-02-20',
+    },
+  ];
+  await seedState(page, fixture);
+
+  const cartao = page.locator('#tabpanel-cartoes').getByTestId('card-item').first();
+  await cartao.getByRole('button', { name: 'Pagar fatura de Nubank Ultravioleta', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Pagar Fatura', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(cartao.getByText(/Fatura a pagar/)).toHaveCount(0);
+
+  // O botão "Pagar Fatura" desmontou com a fatura paga: o foco vai para o título do cartão
+  await expect(cartao.getByRole('heading', { level: 2 })).toBeFocused();
+});
+
+test('DESKTOP-28: registrar a primeira compra pelo cartão devolve o foco para o cartão', async ({ page }) => {
+  await openCards(page);
+  await registrarPrimeiraCompraNoCartao(page);
+
+  // O aviso de "nenhuma compra lançada", que continha o botão acionado, saiu da tela
+  const cartao = page.locator('#tabpanel-cartoes').getByTestId('card-item').first();
+  await expect(cartao.getByRole('heading', { level: 2 })).toBeFocused();
+});
+
+test('DESKTOP-29: valor acima do teto é recusado no formulário e nada é lançado', async ({ page }) => {
+  await openCards(page);
+  const totalAntes = contarDespesas(await readStoredState(page));
+
+  await page.getByTestId('card-item').first().getByRole('button', { name: 'Registrar Compra no Cartão', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await page.fill('#exp-desc', 'Compra fora do teto');
+  await page.fill('#exp-val', '99999999999999');
+  await page.fill('#exp-parcelas', '2');
+  await enviarFormularioDeCompra(page);
+
+  // O formulário continua aberto e explica o que fazer
+  await expect(dialog.getByRole('alert')).toContainText('Não foi possível registrar');
+  await expect(dialog).toBeVisible();
+  await expect.poll(async () => contarDespesas(await readStoredState(page))).toBe(totalAntes);
+
+  // Corrigindo o valor, o mesmo formulário envia
+  await page.fill('#exp-val', '120');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await enviarFormularioDeCompra(page);
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => contarDespesas(await readStoredState(page))).toBe(totalAntes + 2);
 });

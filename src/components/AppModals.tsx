@@ -6,6 +6,7 @@ import {
   CardPurchaseInput,
   ExpenseItem,
   getCardInvoiceDates,
+  MAX_SAFE_MONEY,
   parseDecimalBR,
   parseQuickExpenseCommand,
   RecurringExpenseTemplate,
@@ -290,6 +291,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
   const [expParcelas, setExpParcelas] = useState('1');
   const [expCartaoId, setExpCartaoId] = useState('');
   const [expDataCompra, setExpDataCompra] = useState(() => getLocalDateKey());
+  const [expValorError, setExpValorError] = useState<string | null>(null);
 
   const expCartao = expCartaoId ? state.cartoes.find((c) => c.id === expCartaoId) ?? null : null;
   const prefilledExpenseCardRef = useRef<{ cardId: string; token: number } | null>(null);
@@ -390,11 +392,21 @@ export const AppModals: React.FC<AppModalsProps> = ({
     if (activeModal) {
       const activeElement = document.activeElement as HTMLElement | null;
       previousFocusRef.current = activeElement;
-      previousFocusIdRef.current =
-        activeElement?.id ||
-        (activeModal === 'newExpense' && (!activeElement || activeElement === document.body)
+      // Quando o botão que abre o diálogo pode sair da tela com a ação (pagar a fatura,
+      // lançar a primeira compra), o foco volta para o título do cartão, que continua ali
+      const cartaoDoDialogo =
+        activeModal === 'payInvoice'
+          ? payInvoiceTarget?.card.id
+          : activeModal === 'newExpense'
+            ? expenseFormCard?.cardId
+            : undefined;
+      const semFoco = !activeElement || activeElement === document.body;
+      const fallbackFocusId = cartaoDoDialogo
+        ? `card-name-${cartaoDoDialogo}`
+        : activeModal === 'newExpense' && semFoco
           ? 'fintrack-new-expense-fab'
-          : null);
+          : null;
+      previousFocusIdRef.current = activeElement?.id || fallbackFocusId;
       setDragOffsetY(0);
       setIsDragging(false);
 
@@ -504,6 +516,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
     if (activeModal === 'newExpense') {
       setExpDesc('');
       setExpVal('');
+      setExpValorError(null);
       setExpDia('15');
       setExpCat('Alimentação');
       setExpPaga(false);
@@ -1943,10 +1956,17 @@ export const AppModals: React.FC<AppModalsProps> = ({
             onSubmit={(e) => {
               e.preventDefault();
               if (!expDesc.trim()) return;
+              const valor = parseDecimalBR(expVal) || 0;
+              if (valor > MAX_SAFE_MONEY) {
+                setExpValorError(
+                  `Não foi possível registrar. O valor excede o máximo aceito de ${fmtBRL(MAX_SAFE_MONEY)}. Informe um valor menor e tente novamente.`
+                );
+                return;
+              }
               const parcelasNum = Math.max(1, Math.min(48, parseInt(expParcelas, 10) || 1));
               onSaveNewExpense(
                 expDesc.trim(),
-                parseDecimalBR(expVal) || 0,
+                valor,
                 Math.min(31, Math.max(1, parseInt(expDia, 10) || 15)),
                 expCat,
                 expPaga,
@@ -1980,15 +2000,15 @@ export const AppModals: React.FC<AppModalsProps> = ({
               <label htmlFor="exp-desc" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                 Descrição do Gasto
               </label>
-              <input
-                id="exp-desc"
-                type="text"
-                required
-                value={expDesc}
-                onChange={(e) => setExpDesc(e.target.value)}
-                placeholder="Ex: Supermercado, Farmácia, Almoço"
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
-              />
+            <input
+              id="exp-desc"
+              type="text"
+              required
+              value={expDesc}
+              onChange={(e) => setExpDesc(e.target.value)}
+              placeholder="Ex: Supermercado, Farmácia, Almoço"
+              className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+            />
             </div>
 
             {state.cartoes.length > 0 && (
@@ -2000,7 +2020,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="exp-forma"
                   value={expCartaoId}
                   onChange={(e) => setExpCartaoId(e.target.value)}
-                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
                 >
                   <option value="">Pix, débito ou dinheiro</option>
                   {state.cartoes.map((c) => (
@@ -2038,14 +2058,19 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   pattern="[0-9]+([.,][0-9]+)?"
                   title="Informe o valor do gasto, ex.: 38,50"
                   required
+                  aria-invalid={expValorError ? true : undefined}
+                  aria-describedby={expValorError ? 'exp-val-erro' : undefined}
                   value={expVal}
-                  onChange={(e) => setExpVal(e.target.value)}
+                  onChange={(e) => {
+                    setExpVal(e.target.value);
+                    if (expValorError) setExpValorError(null);
+                  }}
                   placeholder="0.00"
-                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
+                  className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
                 />
               </div>
               {expCartao ? (
-                <div>
+                <div aria-live="polite">
                   <label htmlFor="exp-compra" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                     Data da compra
                   </label>
@@ -2056,25 +2081,25 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     aria-describedby="exp-compra-ajuda"
                     value={expDataCompra}
                     onChange={(e) => setExpDataCompra(e.target.value)}
-                    className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
+                    className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
                   />
                 </div>
               ) : (
-              <div>
-                <label htmlFor="exp-dia" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                  Dia Vencimento
-                </label>
-                <input
-                  id="exp-dia"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]{1,2}"
-                  title="Dia do mês do vencimento, entre 1 e 31"
-                  value={expDia}
-                  onChange={(e) => setExpDia(e.target.value)}
-                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
-                />
-              </div>
+                <div>
+                  <label htmlFor="exp-dia" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                    Dia Vencimento
+                  </label>
+                  <input
+                    id="exp-dia"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{1,2}"
+                    title="Dia do mês do vencimento, entre 1 e 31"
+                    value={expDia}
+                    onChange={(e) => setExpDia(e.target.value)}
+                    className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
+                  />
+                </div>
               )}
               <div>
                 <label htmlFor="exp-cat" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
@@ -2084,7 +2109,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="exp-cat"
                   value={expCat}
                   onChange={(e) => setExpCat(e.target.value as any)}
-                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
                 >
                   <option value="Alimentação">Alimentação (50%)</option>
                   <option value="Transporte">Transporte (50%)</option>
@@ -2121,7 +2146,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   title="Quantidade de parcelas, entre 1 e 48"
                   value={expParcelas}
                   onChange={(e) => setExpParcelas(e.target.value)}
-                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
+                  className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
                 />
               </div>
               {(() => {
@@ -2135,6 +2160,17 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 );
               })()}
             </div>
+
+            {expValorError && (
+              <div
+                id="exp-val-erro"
+                role="alert"
+                className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{expValorError}</span>
+              </div>
+            )}
 
             {!expCartao && (
             <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-3">
@@ -2157,7 +2193,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     aria-label="Conta Bancária para débito"
                     value={expBankId}
                     onChange={(e) => setExpBankId(e.target.value)}
-                    className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+                    className="w-full min-h-[48px] sm:min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
                   >
                     {state.bancos.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -2186,7 +2222,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 type="submit"
                 className="min-h-[48px] w-full px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer min-[375px]:w-auto"
               >
-                Registrar Gasto
+                {expCartao ? 'Registrar Compra' : 'Registrar Gasto'}
               </button>
             </div>
           </form>
@@ -2268,6 +2304,12 @@ export const AppModals: React.FC<AppModalsProps> = ({
               if (!Number.isFinite(total) || total <= 0) {
                 setLimitError(
                   'Não foi possível salvar o limite. O valor informado é inválido ou igual a zero. Digite um valor em reais maior que zero.'
+                );
+                return;
+              }
+              if (total > MAX_SAFE_MONEY) {
+                setLimitError(
+                  `Não foi possível salvar o limite. O valor excede o máximo aceito de ${fmtBRL(MAX_SAFE_MONEY)}. Informe um valor menor.`
                 );
                 return;
               }
@@ -2401,7 +2443,12 @@ export const AppModals: React.FC<AppModalsProps> = ({
             <ul aria-label="Compras desta fatura" className="max-h-40 space-y-1 overflow-y-auto text-xs">
               {payInvoiceTarget.due.items.map(({ competencia, expense }) => (
                 <li key={`${competencia}-${expense.id}`} className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 truncate text-slate-700 dark:text-slate-300">{expense.descricao}</span>
+                  <span
+                    className="min-w-0 truncate text-slate-700 dark:text-slate-300"
+                    title={expense.descricao}
+                  >
+                    {expense.descricao}
+                  </span>
                   <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white privacy-val">
                     {fmtBRL(expense.valor)}
                   </span>

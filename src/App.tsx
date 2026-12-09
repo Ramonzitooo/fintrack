@@ -477,7 +477,8 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 5500);
+    // Com desfazer, o aviso fica mais tempo: dar chance de alcançar o botão por teclado
+    const t = setTimeout(() => setToast(null), toast.onUndo ? 9000 : 5500);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -987,7 +988,7 @@ export default function App() {
     card: CreditCard,
     dataCompra: string
   ) => {
-    const safeValor = Math.max(0, Number(valor) || 0);
+    const safeValor = Math.max(0, Math.min(MAX_SAFE_MONEY, Number(valor) || 0));
     const parcelas = Math.max(1, Math.min(48, Math.trunc(Number(totalParcelas) || 1)));
     const todayIso = getLocalDateKey();
     const purchaseIso = /^\d{4}-\d{2}-\d{2}$/.test(dataCompra) ? dataCompra : todayIso;
@@ -1012,6 +1013,14 @@ export default function App() {
         cartaoId: card.id,
         dataCompra: purchaseIso,
       });
+
+      // Sem parcelas geradas não há o que registrar: o aviso não pode dizer que houve
+      if (Object.keys(installmentsByMonth).length === 0) {
+        showToast(
+          'Não foi possível registrar a compra parcelada no cartão. O valor informado não gerou parcelas. Confira o valor e tente novamente.'
+        );
+        return;
+      }
 
       setState((prev) => {
         const nextDespesasPorMes = { ...prev.despesasPorMes };
@@ -1077,7 +1086,8 @@ export default function App() {
       return;
     }
 
-    const safeValor = Math.max(0, Number(valor) || 0);
+    // Teto na fronteira do estado: o formulário e o Ctrl+K já filtram, mas é aqui que se grava
+    const safeValor = Math.max(0, Math.min(MAX_SAFE_MONEY, Number(valor) || 0));
     const parcelas = Math.max(1, Math.min(48, Math.trunc(Number(totalParcelas) || 1)));
     const comp = state.competenciaAtual;
     const bank = bankId ? state.bancos.find((b) => b.id === bankId) : null;
@@ -1095,6 +1105,14 @@ export default function App() {
         contaOrigemId: bank ? bank.id : null,
         contaOrigem: bank ? bank.nome : undefined,
       });
+
+      // Sem parcelas geradas não há o que lançar: o aviso não pode dizer que lançou
+      if (Object.keys(installmentsByMonth).length === 0) {
+        showToast(
+          'Não foi possível lançar o parcelamento. O valor informado não gerou parcelas. Confira o valor e tente novamente.'
+        );
+        return;
+      }
 
       const firstMonthItems = installmentsByMonth[comp] || [];
       const firstVal = firstMonthItems[0]?.valor ?? 0;
@@ -2894,7 +2912,7 @@ export default function App() {
                 'Defina o valor máximo planejado para os gastos desta categoria no mês.',
                 currentTotal,
                 (newTotal) => {
-                  const clampedTotal = Math.max(10, newTotal);
+                  const clampedTotal = Math.min(MAX_SAFE_MONEY, Math.max(10, newTotal));
                   setState((prev) => ({
                     ...prev,
                     envelopes: {
@@ -2996,17 +3014,20 @@ export default function App() {
           setActiveModal(null);
           setQuickEditConfig(null);
           setPayInvoiceTarget(null);
+          // O cartão pedido pela aba Cartões só vale para a abertura em curso
+          setExpenseFormCard(null);
         }}
         onOpenModal={(modal) => setActiveModal(modal)}
         expenseFormCard={expenseFormCard}
         payInvoiceTarget={payInvoiceTarget}
         onConfirmPayInvoice={handleConfirmPayInvoice}
         onSaveLimit={(categoria, total, cadencia) => {
+          const totalSeguro = Math.min(MAX_SAFE_MONEY, Math.max(0, total));
           setState((prev) => ({
             ...prev,
-            envelopes: { ...prev.envelopes, [categoria]: { total, cadencia } },
+            envelopes: { ...prev.envelopes, [categoria]: { total: totalSeguro, cadencia } },
           }));
-          showToast(`Limite de "${categoria}" definido em ${fmtBRL(total)} por mês.`);
+          showToast(`Limite de "${categoria}" definido em ${fmtBRL(totalSeguro)} por mês.`);
         }}
         onNavigate={(tab) => setActiveTab(tab)}
         onTogglePrivacyMode={() => setPrivacyMode((current) => !current)}
@@ -3215,7 +3236,7 @@ export default function App() {
                     toast.onUndo?.();
                     setToast(null);
                   }}
-                  className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer shrink-0"
+                  className="min-h-[44px] px-3 py-2 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer shrink-0"
                 >
                   Desfazer
                 </button>

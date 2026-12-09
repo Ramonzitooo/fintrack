@@ -781,7 +781,11 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h2 id={`card-name-${card.id}`} className="text-base font-bold text-slate-900 dark:text-white">
+                        <h2
+                          id={`card-name-${card.id}`}
+                          tabIndex={-1}
+                          className="text-base font-bold text-slate-900 dark:text-white"
+                        >
                           {card.nome}
                         </h2>
                         <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
@@ -1024,7 +1028,10 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                               key={`${competencia}-${expense.id}`}
                               className="flex items-center justify-between gap-3"
                             >
-                              <span className="min-w-0 truncate text-slate-700 dark:text-slate-300">
+                              <span
+                                className="min-w-0 truncate text-slate-700 dark:text-slate-300"
+                                title={expense.descricao}
+                              >
                                 {expense.descricao}
                               </span>
                               <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white privacy-val">
@@ -1069,7 +1076,7 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenCardPurchase(card.id)}
-                          className="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-700 text-emerald-700 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer inline-flex items-center gap-1.5"
+                          className="min-h-[48px] sm:min-h-[44px] px-3 py-2 rounded-lg border border-emerald-700 text-emerald-700 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer inline-flex items-center gap-1.5"
                         >
                           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Registrar Compra no Cartão</span>
@@ -1081,7 +1088,7 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         <p
                           className={`text-xs font-medium ${
                             faturaAPagar.daysUntilDue < 0
-                              ? 'text-rose-600 dark:text-rose-400'
+                              ? 'text-rose-700 dark:text-rose-400'
                               : faturaAPagar.daysUntilDue <= 3
                                 ? 'text-amber-700 dark:text-amber-400'
                                 : 'text-slate-700 dark:text-slate-300'

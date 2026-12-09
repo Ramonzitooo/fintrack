@@ -177,7 +177,7 @@ test('SHEET-06: cartão de crédito troca o débito imediato pela data da compra
 
   await page.fill('#exp-desc', 'Compra na sheet');
   await page.fill('#exp-val', '39,90');
-  await dialog.getByRole('button', { name: 'Registrar Gasto', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Registrar Compra', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   const state = await page.evaluate(

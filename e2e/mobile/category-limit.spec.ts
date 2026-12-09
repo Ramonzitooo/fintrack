@@ -83,3 +83,39 @@ test('LIMIT-02: cartão de limite cabe na tela de 320 px sem rolagem horizontal'
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
   expect(dimensions.limits).toBeLessThanOrEqual(dimensions.viewport);
 });
+
+test('LIMIT-03: o Desfazer do toast de limite tem alvo de 44 px e o rótulo do consumo diz "limite"', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const fixture = createDemoSampleState();
+  await page.addInitScript(
+    ({ key, state }) => {
+      localStorage.setItem(key, JSON.stringify(state));
+      localStorage.setItem('FINTRACK_PRIVACIDADE', '0');
+      localStorage.setItem('FINTRACK_M3_THEME', 'light');
+    },
+    { key: STORAGE_KEY, state: fixture }
+  );
+  await page.goto('/');
+  await expect(page.locator('#main-content')).toBeVisible();
+  await page.getByTestId('mobile-primary-nav').getByRole('button', { name: 'Gastos', exact: true }).click();
+
+  const limites = page.locator('#tabpanel-despesas').getByTestId('expense-limits');
+  await expect(limites.getByTestId('expense-limit')).toHaveCount(3);
+
+  const remover = limites.getByRole('button', { name: 'Remover limite de Lazer', exact: true });
+  await remover.scrollIntoViewIfNeeded();
+  await remover.click();
+  await expect(limites.getByTestId('expense-limit')).toHaveCount(2);
+
+  // Remover é a única ação destrutiva da seção: o desfazer é o caminho de volta
+  const desfazer = page.getByRole('status').getByRole('button', { name: 'Desfazer', exact: true });
+  await expect(desfazer).toBeVisible();
+  const box = await desfazer.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await desfazer.click();
+  await expect(limites.getByTestId('expense-limit')).toHaveCount(3);
+
+  // O leitor de tela ouve a mesma palavra que a tela mostra
+  await expect(limites.getByRole('progressbar', { name: 'Consumo do limite de Lazer', exact: true })).toBeVisible();
+});
