@@ -46,6 +46,7 @@ import {
   appendLedgerEntry,
   evaluatePocketPurchase,
   getCardInvoiceDates,
+  payCardInvoice,
   summarizeCardInvoice,
   type ExpenseItem,
   type LedgerEntry,
@@ -1808,3 +1809,80 @@ test('51. normalizeState valida cartaoId e dataCompra das despesas vinculadas a 
   assert.deepEqual(relido, norm);
 });
 
+const bancoDaFatura = () => ({
+  id: 'b1',
+  nome: 'Nubank',
+  tipo: 'Conta Digital' as const,
+  saldo: 1000,
+  rendeJuros: false,
+  pctCDI: 100,
+});
+
+test('52. payCardInvoice debita a conta uma única vez pelo total exato e marca os lançamentos como pagos', () => {
+  const bancos = [bancoDaFatura()];
+  const faturaAnterior = compraNoCartao({ id: 'antiga', valor: 300, descricao: 'Assinatura antiga' });
+  const jaPaga = compraNoCartao({ id: 'paga', valor: 40, descricao: 'Já paga', paga: true });
+  const despesasPorMes = {
+    '2020-03': [faturaAnterior, compraNoCartao({ id: 'fora', valor: 75 }), jaPaga],
+    '2020-04': [compraNoCartao({ id: 'p1', valor: 0.1 }), compraNoCartao({ id: 'p2', valor: 0.2 })],
+  };
+  const itensDaFatura = [
+    { competencia: '2020-03', expense: faturaAnterior },
+    { competencia: '2020-03', expense: jaPaga },
+    { competencia: '2020-04', expense: despesasPorMes['2020-04'][0] },
+    { competencia: '2020-04', expense: despesasPorMes['2020-04'][1] },
+    { competencia: '2099-01', expense: compraNoCartao({ id: 'sumida', valor: 500 }) },
+  ];
+
+  const resultado = payCardInvoice(bancos, despesasPorMes, itensDaFatura, 'b1', '2026-12-15');
+
+  assert.equal(resultado.paidTotal, 300.3);
+  assert.equal(resultado.paidCount, 3);
+  assert.deepEqual(
+    resultado.bancos.map((b) => b.saldo),
+    [699.7]
+  );
+
+  const [paga, foraDaFatura, jaEstavaPaga] = resultado.despesasPorMes['2020-03'];
+  assert.equal(paga.paga, true);
+  assert.equal(paga.dataPagamento, '2026-12-15');
+  assert.equal(paga.contaOrigem, 'Nubank');
+  assert.equal(paga.contaOrigemId, 'b1');
+  assert.equal(foraDaFatura.paga, false);
+  assert.equal(jaEstavaPaga.dataPagamento, null);
+  assert.equal(resultado.despesasPorMes['2020-04'].every((item) => item.paga), true);
+  assert.equal(resultado.despesasPorMes['2099-01'], undefined);
+
+  // Imutabilidade: o estado original não é alterado
+  assert.equal(bancos[0].saldo, 1000);
+  assert.equal(faturaAnterior.paga, false);
+  assert.equal(despesasPorMes['2020-04'][0].paga, false);
+});
+
+test('53. payCardInvoice sem conta válida apenas marca como paga, e estornar um lançamento devolve o valor à conta', () => {
+  const bancos = [bancoDaFatura()];
+  const despesasPorMes = {
+    '2020-03': [compraNoCartao({ id: 'a', valor: 300 }), compraNoCartao({ id: 'b', valor: 200 })],
+  };
+  const itens = despesasPorMes['2020-03'].map((expense) => ({ competencia: '2020-03', expense }));
+
+  // Sem conta escolhida: nada é debitado e o lançamento fica sem origem
+  const semConta = payCardInvoice(bancos, despesasPorMes, itens, null, '2026-12-15');
+  assert.equal(semConta.paidTotal, 500);
+  assert.equal(semConta.bancos[0].saldo, 1000);
+  assert.equal(semConta.despesasPorMes['2020-03'][0].paga, true);
+  assert.equal(semConta.despesasPorMes['2020-03'][0].contaOrigemId, null);
+
+  // Conta inexistente: idem
+  const contaInexistente = payCardInvoice(bancos, despesasPorMes, itens, 'b_fantasma', '2026-12-15');
+  assert.equal(contaInexistente.paidTotal, 500);
+  assert.equal(contaInexistente.bancos[0].saldo, 1000);
+
+  // Pagando pela conta e estornando um dos lançamentos, a conta fica só com o débito líquido
+  const paga = payCardInvoice(bancos, despesasPorMes, itens, 'b1', '2026-12-15');
+  assert.equal(paga.bancos[0].saldo, 500);
+  const estornada = refundExpenseInList(paga.bancos, paga.despesasPorMes['2020-03'], 'a');
+  assert.equal(estornada.bancos[0].saldo, 800);
+  assert.equal(estornada.despesas[0].paga, false);
+  assert.equal(estornada.despesas[1].paga, true);
+});

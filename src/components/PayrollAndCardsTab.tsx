@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AppState, fmtBRL } from '../utils/storage';
+import { AppState, fmtBRL, formatDayMonthFromIso } from '../utils/storage';
 import {
   CreditCard,
   annualToMonthlyRate,
@@ -10,6 +10,7 @@ import {
   simulateCashVsInstallments,
   summarizeCardInvoice,
   toCents,
+  type CardInvoiceSummary,
 } from '../utils/financeMath';
 import {
   AlertTriangle,
@@ -567,6 +568,10 @@ interface CardsTabProps {
   onOpenNewCard: () => void;
   onOpenCardPurchase: (cardId: string) => void;
   onRequestEditCardInvoice: (cardId: string, cardNome: string, currentInvoice: number) => void;
+  onRequestPayInvoice: (
+    card: CreditCard,
+    due: NonNullable<CardInvoiceSummary['due']>
+  ) => void;
   onDeleteCard: (cardId: string) => void;
   onUpdateCard?: (card: CreditCard) => void;
 }
@@ -578,13 +583,12 @@ const descreverPrazo = (dias: number, verbo: 'fecha' | 'vence') => {
   return `venceu há ${Math.abs(dias)} dias`;
 };
 
-const diaMesDeIso = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-
 export const CardsTab: React.FC<CardsTabProps> = ({
   state,
   onOpenNewCard,
   onOpenCardPurchase,
   onRequestEditCardInvoice,
+  onRequestPayInvoice,
   onDeleteCard,
   onUpdateCard,
 }) => {
@@ -761,6 +765,7 @@ export const CardsTab: React.FC<CardsTabProps> = ({
             {state.cartoes.map((card, cardIdx) => {
               const grace = calculateCreditCardGraceDays(card.diaCorte, card.diaVencimento);
               const { invoice, comprometida, exibida, informada } = faturasPorCartao[cardIdx];
+              const faturaAPagar = invoice.due;
               const limite = card.limiteTotal || 5000;
               const fatura = comprometida;
               const diferencaEmCentavos = toCents(informada) - toCents(invoice.openTotal);
@@ -1071,23 +1076,36 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         </button>
                       </div>
                     )}
-                    {invoice.due && (
-                      <p
-                        className={`text-xs font-medium ${
-                          invoice.due.daysUntilDue < 0
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : invoice.due.daysUntilDue <= 3
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        Fatura a pagar:{' '}
-                        <strong className="font-mono tabular-nums privacy-val">{fmtBRL(invoice.due.total)}</strong>
-                        {' · '}
-                        {invoice.due.count === 1 ? '1 compra' : `${invoice.due.count} compras`}
-                        {' · '}
-                        {descreverPrazo(invoice.due.daysUntilDue, 'vence')} ({diaMesDeIso(invoice.due.dueOn)})
-                      </p>
+                    {faturaAPagar && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3">
+                        <p
+                          className={`text-xs font-medium ${
+                            faturaAPagar.daysUntilDue < 0
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : faturaAPagar.daysUntilDue <= 3
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          Fatura a pagar:{' '}
+                          <strong className="font-mono tabular-nums privacy-val">
+                            {fmtBRL(faturaAPagar.total)}
+                          </strong>
+                          {' · '}
+                          {faturaAPagar.count === 1 ? '1 compra' : `${faturaAPagar.count} compras`}
+                          {' · '}
+                          {descreverPrazo(faturaAPagar.daysUntilDue, 'vence')} (
+                          {formatDayMonthFromIso(faturaAPagar.dueOn)})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onRequestPayInvoice(card, faturaAPagar)}
+                          aria-label={`Pagar fatura de ${card.nome}`}
+                          className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          Pagar Fatura
+                        </button>
+                      </div>
                     )}
                   </div>
                   <button

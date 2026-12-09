@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { AppState, fmtBRL, formatMonthYear, getLocalDateKey } from '../utils/storage';
+import { AppState, fmtBRL, formatDayMonthFromIso, formatMonthYear, getLocalDateKey } from '../utils/storage';
 import {
+  CardInvoiceSummary,
   CardPurchaseInput,
   ExpenseItem,
   getCardInvoiceDates,
@@ -89,6 +90,7 @@ export type ActiveModalType =
   | 'newCard'
   | 'newExpense'
   | 'payExpense'
+ | 'payInvoice'
   | 'templateModal'
   | 'receiveSalary'
   | 'paydayConfig'
@@ -152,6 +154,11 @@ interface AppModalsProps {
   ) => void;
   expenseFormCard: { cardId: string; token: number } | null;
   onConfirmPayExpense: (expenseId: string, bankId: string | null) => void;
+  payInvoiceTarget: {
+    card: AppState['cartoes'][number];
+    due: NonNullable<CardInvoiceSummary['due']>;
+  } | null;
+  onConfirmPayInvoice: (bankId: string | null) => void;
   onAddTemplateItem: (
     descricao: string,
     valorPadrao: number,
@@ -203,6 +210,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
   onSaveNewExpense,
   expenseFormCard,
   onConfirmPayExpense,
+  payInvoiceTarget,
+  onConfirmPayInvoice,
   onAddTemplateItem,
   onUpdateTemplateItem,
   onToggleTemplateItem,
@@ -2219,6 +2228,81 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
               >
                 Confirmar Pagamento
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* MODAL: PAGAR FATURA DO CARTÃO */}
+        {activeModal === 'payInvoice' && payInvoiceTarget && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onConfirmPayInvoice(payBankId || null);
+              onClose();
+            }}
+            className="space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 id="fintrack-modal-title" className="text-base font-bold text-slate-900 dark:text-white">Pagar fatura do cartão</h3>
+              <button type="button" onClick={onClose} aria-label="Fechar janela" className="min-h-[48px] min-w-[48px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="bg-slate-50 dark:bg-slate-800 rounded-xl p-4">
+              <span className="text-xs text-slate-500 dark:text-slate-400">{payInvoiceTarget.card.nome}</span>
+              <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                {payInvoiceTarget.due.daysUntilDue < 0 ? 'Venceu' : 'Vence'} em{' '}
+                {formatDayMonthFromIso(payInvoiceTarget.due.dueOn)} ·{' '}
+                {payInvoiceTarget.due.count === 1
+                  ? '1 compra'
+                  : `${payInvoiceTarget.due.count} compras`}
+              </div>
+              <div className="font-mono text-lg font-extrabold text-emerald-700 dark:text-emerald-400 mt-1 privacy-val tabular-nums">
+                {fmtBRL(payInvoiceTarget.due.total)}
+              </div>
+            </div>
+            <ul aria-label="Compras desta fatura" className="max-h-40 space-y-1 overflow-y-auto text-xs">
+              {payInvoiceTarget.due.items.map(({ competencia, expense }) => (
+                <li key={`${competencia}-${expense.id}`} className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 truncate text-slate-700 dark:text-slate-300">{expense.descricao}</span>
+                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white privacy-val">
+                    {fmtBRL(expense.valor)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div>
+              <label htmlFor="pay-invoice-bank" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                Debitar de qual Conta Bancária?
+              </label>
+              <select
+                id="pay-invoice-bank"
+                value={payBankId}
+                onChange={(e) => setPayBankId(e.target.value)}
+                className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+              >
+                <option value="">Apenas marcar como paga (sem debitar de banco)</option>
+                {state.bancos.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {privacyMode ? `${b.nome} (Saldo: R$ •••••)` : `${b.nome} (Saldo: ${fmtBRL(b.saldo)})`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Manter Pendente
+              </button>
+              <button
+                type="submit"
+                className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Pagar Fatura
               </button>
             </div>
           </form>

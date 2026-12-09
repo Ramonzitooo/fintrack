@@ -1352,6 +1352,10 @@ export function fmtBRL(val: number): string {
   });
 }
 
+export function formatDayMonthFromIso(isoDate: string): string {
+  return `${isoDate.slice(8, 10)}/${isoDate.slice(5, 7)}`;
+}
+
 export function formatMonthYear(compKey: string): string {
   if (!compKey) return '';
   const parts = compKey.split('-');

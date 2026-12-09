@@ -692,6 +692,53 @@ export function summarizeCardInvoice(
 }
 
 /**
+ * Paga uma fatura do cartão: debita a conta informada uma única vez pelo total exato
+ * e marca cada lançamento ainda pendente como pago nessa conta.
+ */
+export function payCardInvoice(
+  bancos: BankAccount[],
+  despesasPorMes: Record<string, ExpenseItem[]>,
+  items: CardInvoiceEntry[],
+  bankId: string | null,
+  paidOnIso: string
+): { bancos: BankAccount[]; despesasPorMes: Record<string, ExpenseItem[]>; paidTotal: number; paidCount: number } {
+  const bank = bankId ? bancos.find((b) => b.id === bankId) ?? null : null;
+  const origin = { contaOrigem: bank ? bank.nome : null, contaOrigemId: bank ? bank.id : null };
+  const nextDespesasPorMes = { ...despesasPorMes };
+  let totalCents = 0;
+  let paidCount = 0;
+  let changed = false;
+
+  for (const { competencia, expense } of items) {
+    const current = nextDespesasPorMes[competencia];
+    const target = Array.isArray(current) ? current.find((d) => d.id === expense.id) : undefined;
+    if (!target || target.paga) continue;
+
+    totalCents += Math.max(0, toCents(target.valor));
+    paidCount += 1;
+    changed = true;
+    nextDespesasPorMes[competencia] = current.map((d) =>
+      d.id === target.id ? { ...d, paga: true, dataPagamento: paidOnIso, ...origin } : d
+    );
+  }
+
+  const paidTotal = fromCents(totalCents);
+  const nextBancos =
+    bank && totalCents > 0
+      ? bancos.map((b) =>
+          b.id === bank.id ? { ...b, saldo: applyExpensePaymentToAccount(b.saldo, paidTotal) } : b
+        )
+      : bancos;
+
+  return {
+    bancos: nextBancos,
+    despesasPorMes: changed ? nextDespesasPorMes : despesasPorMes,
+    paidTotal,
+    paidCount,
+  };
+}
+
+/**
  * Simulador Financeiro: Comprar à Vista com Desconto vs Parcelar sem Juros investindo no CDI.
  * Calcula também o Desconto Mínimo de Equilíbrio (Break-even Discount %) a partir do qual pagar à vista vence.
  */

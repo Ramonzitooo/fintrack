@@ -6,6 +6,7 @@ import {
   createDemoSampleState,
   DEFAULT_STATE,
   fmtBRL,
+  formatDayMonthFromIso,
   formatMonthYear,
   getDaysSinceLastBackup,
   getLocalDateKey,
@@ -28,6 +29,7 @@ import {
   appendLedgerEntry,
   applyExpensePaymentToAccount,
   BankAccount,
+  CardInvoiceSummary,
   Caixinha,
   CardPurchaseInput,
   CreditCard,
@@ -42,6 +44,7 @@ import {
   getCardInvoiceDates,
   getNextPaydayInfo,
   MAX_SAFE_MONEY,
+  payCardInvoice,
   payExpenseInList,
   receiveSalary,
   refundExpenseInList,
@@ -187,6 +190,10 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [quickEditConfig, setQuickEditConfig] = useState<QuickEditConfig | null>(null);
   const [expenseFormCard, setExpenseFormCard] = useState<{ cardId: string; token: number } | null>(null);
+  const [payInvoiceTarget, setPayInvoiceTarget] = useState<{
+    card: CreditCard;
+    due: NonNullable<CardInvoiceSummary['due']>;
+  } | null>(null);
   const [privacyMode, setPrivacyMode] = useState<boolean>(() => safeGetStorageItem('FINTRACK_PRIVACIDADE') === '1');
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     const saved = safeGetStorageItem('FINTRACK_M3_THEME');
@@ -1227,6 +1234,52 @@ export default function App() {
         movimentacoes: snapshotMovs,
       }));
     });
+  };
+
+  // Pagamento de fatura do cartão: um único débito na conta pelo total exato dos lançamentos pendentes.
+  const handleConfirmPayInvoice = (bankId: string | null) => {
+    if (!payInvoiceTarget) return;
+    const { card, due } = payInvoiceTarget;
+    const next = payCardInvoice(state.bancos, state.despesasPorMes, due.items, bankId, getLocalDateKey());
+    if (next.paidCount === 0) {
+      showToast('Esta fatura não tem mais lançamentos pendentes.');
+      return;
+    }
+
+    const snapshotBanks = structuredClone(state.bancos);
+    const snapshotDespesas = structuredClone(state.despesasPorMes);
+    const snapshotMovs = structuredClone(state.movimentacoes || []);
+    const bank = bankId ? state.bancos.find((b) => b.id === bankId) : undefined;
+
+    setState((prev) => ({
+      ...prev,
+      bancos: next.bancos,
+      despesasPorMes: next.despesasPorMes,
+      movimentacoes: appendLedgerEntry(prev.movimentacoes, {
+        id: genId('mov'),
+        timestamp: new Date().toISOString(),
+        competencia: due.dueOn.slice(0, 7),
+        tipo: 'despesa_paga',
+        descricao: `Fatura ${card.nome} (${formatDayMonthFromIso(due.dueOn)})`,
+        valor: next.paidTotal,
+        direcao: 'saida',
+        contaNome: bank?.nome,
+      }),
+    }));
+
+    showToast(
+      `Fatura do ${card.nome} paga: ${fmtBRL(next.paidTotal)} em ${
+        next.paidCount === 1 ? '1 lançamento' : `${next.paidCount} lançamentos`
+      }.`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          bancos: snapshotBanks,
+          despesasPorMes: snapshotDespesas,
+          movimentacoes: snapshotMovs,
+        }));
+      }
+    );
   };
 
   const handleRefundExpense = (expenseId: string) => {
@@ -2752,6 +2805,10 @@ export default function App() {
               setExpenseFormCard({ cardId, token: Date.now() });
               setActiveModal('newExpense');
             }}
+            onRequestPayInvoice={(card, due) => {
+              setPayInvoiceTarget({ card, due });
+              setActiveModal('payInvoice');
+            }}
             />
           </Suspense>
         )}
@@ -2909,9 +2966,12 @@ export default function App() {
         onClose={() => {
           setActiveModal(null);
           setQuickEditConfig(null);
+          setPayInvoiceTarget(null);
         }}
         onOpenModal={(modal) => setActiveModal(modal)}
         expenseFormCard={expenseFormCard}
+        payInvoiceTarget={payInvoiceTarget}
+        onConfirmPayInvoice={handleConfirmPayInvoice}
         onNavigate={(tab) => setActiveTab(tab)}
         onTogglePrivacyMode={() => setPrivacyMode((current) => !current)}
         onToggleDarkMode={() => setDarkMode((current) => !current)}

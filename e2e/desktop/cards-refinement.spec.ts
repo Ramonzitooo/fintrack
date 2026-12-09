@@ -211,3 +211,85 @@ test('DESKTOP-24: Ctrl+K com "cartão" oferece um lançamento por cartão quando
   const compra = state.despesasPorMes[competencia].find((d: { descricao: string }) => d.descricao.toLowerCase().includes('janta'));
   expect(compra).toMatchObject({ cartaoId: 'card_demo_inter', diaVencimento: 12, paga: false });
 });
+
+const seedState = async (page: Page, state: unknown) => {
+  await page.addInitScript(
+    ({ key, state }) => {
+      localStorage.setItem(key, JSON.stringify(state));
+      localStorage.setItem('FINTRACK_PRIVACIDADE', '0');
+      localStorage.setItem('FINTRACK_M3_THEME', 'light');
+    },
+    { key: STORAGE_KEY, state }
+  );
+  await page.goto('/');
+  await page
+    .getByRole('tablist', { name: 'Navegação principal' })
+    .getByRole('tab', { name: 'Cartões', exact: true })
+    .click();
+  await expect(page.locator('#tabpanel-cartoes')).toBeVisible();
+};
+
+test('DESKTOP-25: pagar a fatura fechada debita a conta uma única vez e o desfazer restaura tudo', async ({ page }) => {
+  const fixture = createDemoSampleState();
+  const banco = fixture.bancos[0];
+  const compraNaFatura = (id: string, descricao: string, valor: number) => ({
+    id,
+    moldeId: null,
+    descricao,
+    valor,
+    diaVencimento: 17,
+    paga: false,
+    categoria: 'Lazer',
+    dataPagamento: null,
+    contaOrigem: null,
+    contaOrigemId: null,
+    cartaoId: 'card_demo_nubank',
+    dataCompra: '2020-02-20',
+  });
+  fixture.despesasPorMes['2020-03'] = [
+    compraNaFatura('fat_1', 'Assinatura antiga', 250),
+    compraNaFatura('fat_2', 'Compra parcelada', 50.5),
+    { ...compraNaFatura('fora_1', 'Fora da fatura', 999), cartaoId: null },
+  ];
+  const saldoAntes = banco.saldo;
+  const lancamentosAntes = fixture.movimentacoes.length;
+  await seedState(page, fixture);
+
+  const cartao = page.locator('#tabpanel-cartoes').getByTestId('card-item').first();
+  await expect(cartao.getByText(/Fatura a pagar/)).toContainText('R$ 300,50');
+  await cartao.getByRole('button', { name: 'Pagar fatura de Nubank Ultravioleta', exact: true }).click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Pagar fatura do cartão', exact: true })).toBeVisible();
+  await expect(dialog.getByText('R$ 300,50', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('list', { name: 'Compras desta fatura' })).toContainText('Assinatura antiga');
+  await dialog.getByRole('button', { name: 'Pagar Fatura', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(cartao.getByText(/Fatura a pagar/)).toHaveCount(0);
+
+  const pago = await readStoredState(page);
+  const [primeira, segunda, fora] = pago.despesasPorMes['2020-03'];
+  expect(primeira).toMatchObject({ paga: true, contaOrigemId: banco.id });
+  expect(segunda).toMatchObject({ paga: true, contaOrigemId: banco.id });
+  expect(fora.paga).toBe(false);
+  expect(pago.bancos.find((b: { id: string }) => b.id === banco.id).saldo).toBeCloseTo(saldoAntes - 300.5, 2);
+
+  const lancamentosDaFatura = pago.movimentacoes.filter((m: { descricao: string }) =>
+    m.descricao.startsWith('Fatura Nubank Ultravioleta')
+  );
+  expect(lancamentosDaFatura).toHaveLength(1);
+  expect(lancamentosDaFatura[0]).toMatchObject({
+    tipo: 'despesa_paga',
+    valor: 300.5,
+    direcao: 'saida',
+    contaNome: banco.nome,
+  });
+  expect(pago.movimentacoes).toHaveLength(lancamentosAntes + 1);
+
+  await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+  const restaurado = await readStoredState(page);
+  expect(restaurado.bancos.find((b: { id: string }) => b.id === banco.id).saldo).toBe(saldoAntes);
+  expect(restaurado.despesasPorMes['2020-03'].every((d: { paga: boolean }) => d.paga === false)).toBe(true);
+  expect(restaurado.movimentacoes).toHaveLength(lancamentosAntes);
+  await expect(cartao.getByText(/Fatura a pagar/)).toContainText('R$ 300,50');
+});
