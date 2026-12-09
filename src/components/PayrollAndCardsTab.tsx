@@ -8,6 +8,7 @@ import {
   fromCents,
   parseDecimalBR,
   simulateCashVsInstallments,
+  summarizeCardInvoice,
   toCents,
 } from '../utils/financeMath';
 import {
@@ -564,14 +565,25 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
 interface CardsTabProps {
   state: AppState;
   onOpenNewCard: () => void;
+  onOpenCardPurchase: (cardId: string) => void;
   onRequestEditCardInvoice: (cardId: string, cardNome: string, currentInvoice: number) => void;
   onDeleteCard: (cardId: string) => void;
   onUpdateCard?: (card: CreditCard) => void;
 }
 
+const descreverPrazo = (dias: number, verbo: 'fecha' | 'vence') => {
+  if (dias === 0) return `${verbo} hoje`;
+  if (dias === 1) return `${verbo} amanhã`;
+  if (dias > 0) return `${verbo} em ${dias} dias`;
+  return `venceu há ${Math.abs(dias)} dias`;
+};
+
+const diaMesDeIso = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
 export const CardsTab: React.FC<CardsTabProps> = ({
   state,
   onOpenNewCard,
+  onOpenCardPurchase,
   onRequestEditCardInvoice,
   onDeleteCard,
   onUpdateCard,
@@ -646,15 +658,27 @@ export const CardsTab: React.FC<CardsTabProps> = ({
   };
 
   const simResult = simulateCashVsInstallments(simValor, simDesconto, simParcelas, simTaxaCdi);
+  const hoje = new Date();
+  const faturasPorCartao = state.cartoes.map((card) => {
+    const invoice = summarizeCardInvoice(state.despesasPorMes, card, hoje);
+    const informada = card.faturaAtual || 0;
+    return {
+      invoice,
+      // O limite responde ao maior valor entre o informado no app do banco e o lançado aqui
+      comprometida: Math.max(informada, invoice.pendingTotal),
+      exibida: invoice.openCount > 0 ? invoice.openTotal : informada,
+      informada,
+    };
+  });
   const totalFaturas = fromCents(
-    state.cartoes.reduce((total, card) => total + toCents(card.faturaAtual || 0), 0)
+    faturasPorCartao.reduce((total, fatura) => total + toCents(fatura.exibida), 0)
   );
   const totalLimiteDisponivel = fromCents(
-    state.cartoes.reduce((total, card) => {
-      const limiteEmCentavos = toCents(card.limiteTotal || 5000);
-      const faturaEmCentavos = toCents(card.faturaAtual || 0);
-      return total + Math.max(0, limiteEmCentavos - faturaEmCentavos);
-    }, 0)
+    faturasPorCartao.reduce(
+      (total, fatura, idx) =>
+        total + Math.max(0, toCents(state.cartoes[idx].limiteTotal || 5000) - toCents(fatura.comprometida)),
+      0
+    )
   );
   const maiorPrazo = state.cartoes.length
     ? Math.max(
@@ -734,10 +758,12 @@ export const CardsTab: React.FC<CardsTabProps> = ({
           </div>
         ) : (
           <div className={`grid grid-cols-1 ${state.cartoes.length > 1 ? 'xl:grid-cols-2' : ''} gap-4`}>
-            {state.cartoes.map((card) => {
+            {state.cartoes.map((card, cardIdx) => {
               const grace = calculateCreditCardGraceDays(card.diaCorte, card.diaVencimento);
+              const { invoice, comprometida, exibida, informada } = faturasPorCartao[cardIdx];
               const limite = card.limiteTotal || 5000;
-              const fatura = card.faturaAtual || 0;
+              const fatura = comprometida;
+              const diferencaEmCentavos = toCents(informada) - toCents(invoice.openTotal);
               const usoPct = limite > 0 ? Math.min(100, Math.round((fatura / limite) * 100)) : 0;
 
               return (
@@ -942,7 +968,14 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                       <div>
                         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Fatura aberta</p>
                         <p className="mt-1 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white privacy-val">
-                          {fmtBRL(fatura)}
+                          {fmtBRL(exibida)}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          {invoice.openCount > 0
+                            ? `${invoice.openCount} ${
+                                invoice.openCount === 1 ? 'compra lançada' : 'compras lançadas'
+                              } · ${descreverPrazo(invoice.closesInDays, 'fecha')}`
+                            : descreverPrazo(invoice.closesInDays, 'fecha')}
                         </p>
                       </div>
                       <div className="sm:text-right">
@@ -975,10 +1008,91 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         />
                       </div>
                     </div>
+                    {invoice.openCount > 0 ? (
+                      <div className="space-y-2" data-testid="card-invoice-items">
+                        <ul
+                          aria-label={`Compras na fatura aberta de ${card.nome}`}
+                          className="max-h-40 space-y-1 overflow-y-auto text-xs"
+                        >
+                          {invoice.openItems.map(({ competencia, expense }) => (
+                            <li
+                              key={`${competencia}-${expense.id}`}
+                              className="flex items-center justify-between gap-3"
+                            >
+                              <span className="min-w-0 truncate text-slate-700 dark:text-slate-300">
+                                {expense.descricao}
+                              </span>
+                              <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white privacy-val">
+                                {fmtBRL(expense.valor)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {informada > 0 && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Valor informado no app do banco:{' '}
+                            <strong className="font-mono tabular-nums privacy-val">{fmtBRL(informada)}</strong>
+                            {' · '}
+                            {diferencaEmCentavos > 0 ? (
+                              <span>
+                                Sem lançamento:{' '}
+                                <strong className="font-mono tabular-nums privacy-val">
+                                  {fmtBRL(fromCents(diferencaEmCentavos))}
+                                </strong>
+                              </span>
+                            ) : diferencaEmCentavos < 0 ? (
+                              <span>
+                                Lançado acima do informado:{' '}
+                                <strong className="font-mono tabular-nums privacy-val">
+                                  {fmtBRL(fromCents(-diferencaEmCentavos))}
+                                </strong>
+                              </span>
+                            ) : (
+                              'Confere com o que foi lançado'
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 p-3 space-y-2">
+                        <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                          Nenhuma compra lançada neste cartão
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Lance as compras no cartão para a fatura montar sozinha e o limite ficar preciso.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onOpenCardPurchase(card.id)}
+                          className="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-700 text-emerald-700 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer inline-flex items-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Registrar Compra no Cartão</span>
+                        </button>
+                      </div>
+                    )}
+                    {invoice.due && (
+                      <p
+                        className={`text-xs font-medium ${
+                          invoice.due.daysUntilDue < 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : invoice.due.daysUntilDue <= 3
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        Fatura a pagar:{' '}
+                        <strong className="font-mono tabular-nums privacy-val">{fmtBRL(invoice.due.total)}</strong>
+                        {' · '}
+                        {invoice.due.count === 1 ? '1 compra' : `${invoice.due.count} compras`}
+                        {' · '}
+                        {descreverPrazo(invoice.due.daysUntilDue, 'vence')} ({diaMesDeIso(invoice.due.dueOn)})
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
-                    onClick={() => onRequestEditCardInvoice(card.id, card.nome, fatura)}
+                    onClick={() => onRequestEditCardInvoice(card.id, card.nome, informada)}
                     className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center justify-center transition-colors"
                   >
                     Atualizar fatura

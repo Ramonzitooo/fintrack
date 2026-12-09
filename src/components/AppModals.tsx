@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
+import { AppState, fmtBRL, formatMonthYear, getLocalDateKey } from '../utils/storage';
 import {
+  CardPurchaseInput,
   ExpenseItem,
+  getCardInvoiceDates,
   parseDecimalBR,
   parseQuickExpenseCommand,
   RecurringExpenseTemplate,
@@ -50,6 +52,9 @@ import {
   Scale,
   ClipboardCheck,
 } from 'lucide-react';
+
+const formatarDiaMes = (date: Date) =>
+  `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
 
 const MODAL_EXPENSE_CATEGORIES: ExpenseItem['categoria'][] = [
   'Alimentação',
@@ -142,8 +147,10 @@ interface AppModalsProps {
     categoria: ExpenseItem['categoria'],
     paga: boolean,
     bankId: string | null,
-    totalParcelas?: number
+    totalParcelas?: number,
+    cartao?: CardPurchaseInput | null
   ) => void;
+  expenseFormCard: { cardId: string; token: number } | null;
   onConfirmPayExpense: (expenseId: string, bankId: string | null) => void;
   onAddTemplateItem: (
     descricao: string,
@@ -194,6 +201,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
   onExecuteGoalTransfer,
   onSaveCard,
   onSaveNewExpense,
+  expenseFormCard,
   onConfirmPayExpense,
   onAddTemplateItem,
   onUpdateTemplateItem,
@@ -264,6 +272,15 @@ export const AppModals: React.FC<AppModalsProps> = ({
   const [expPaga, setExpPaga] = useState(false);
   const [expBankId, setExpBankId] = useState('');
   const [expParcelas, setExpParcelas] = useState('1');
+  const [expCartaoId, setExpCartaoId] = useState('');
+  const [expDataCompra, setExpDataCompra] = useState(() => getLocalDateKey());
+
+  const expCartao = expCartaoId ? state.cartoes.find((c) => c.id === expCartaoId) ?? null : null;
+  const prefilledExpenseCardRef = useRef<{ cardId: string; token: number } | null>(null);
+  const [compraAno, compraMes, compraDia] = (expDataCompra || getLocalDateKey()).split('-').map(Number);
+  const expFatura = expCartao
+    ? getCardInvoiceDates(expCartao.diaCorte, expCartao.diaVencimento, new Date(compraAno, compraMes - 1, compraDia))
+    : null;
 
   // Vault Security modal state
   const [vaultPwd, setVaultPwd] = useState('');
@@ -469,6 +486,14 @@ export const AppModals: React.FC<AppModalsProps> = ({
       setExpCat('Alimentação');
       setExpPaga(false);
       setExpParcelas('1');
+      // O cartão pedido pela aba Cartões pré-seleciona o formulário uma única vez
+      const cartaoAPreselecionar =
+        expenseFormCard && expenseFormCard.token !== prefilledExpenseCardRef.current?.token
+          ? expenseFormCard.cardId
+          : '';
+      prefilledExpenseCardRef.current = expenseFormCard;
+      setExpCartaoId(cartaoAPreselecionar);
+      setExpDataCompra(getLocalDateKey());
     }
 
     if (activeModal === 'templateModal') {
@@ -801,30 +826,37 @@ export const AppModals: React.FC<AppModalsProps> = ({
     return haystack.includes(normalizedCmdkQuery);
   });
 
+  const quickCardTargets: Array<AppState['cartoes'][number] | null> =
+    parsedQuick?.formaPagamento === 'Cartão de Crédito' && state.cartoes.length > 0
+      ? state.cartoes
+      : [null];
+
   const unifiedCmdkOptions = [
     ...(parsedQuick
-      ? [
-          {
-            id: 'quick-expense-nlp',
-            isQuickExpense: true as const,
-            label: `Registrar Gasto: ${parsedQuick.descricao}`,
-            sublabel: `Categoria: ${parsedQuick.categoria} · Forma: ${parsedQuick.formaPagamento}`,
-            amount: parsedQuick.valor,
-            icon: Sparkles,
-            execute: () => {
-              const isCreditCard = parsedQuick.formaPagamento === 'Cartão de Crédito';
-              onSaveNewExpense(
-                parsedQuick.descricao,
-                parsedQuick.valor,
-                new Date().getDate(),
-                parsedQuick.categoria,
-                !isCreditCard,
-                isCreditCard ? null : state.bancos[0]?.id || null
-              );
-              onClose();
-            },
+      ? quickCardTargets.map((card, cardIdx) => ({
+          id: cardIdx === 0 ? 'quick-expense-nlp' : `quick-expense-nlp-${card?.id ?? cardIdx}`,
+          isQuickExpense: true as const,
+          label: `Registrar Gasto: ${parsedQuick.descricao}${
+            quickCardTargets.length > 1 && card ? ` · ${card.nome}` : ''
+          }`,
+          sublabel: `Categoria: ${parsedQuick.categoria} · Forma: ${parsedQuick.formaPagamento}`,
+          amount: parsedQuick.valor,
+          icon: Sparkles,
+          execute: () => {
+            const isCreditCard = parsedQuick.formaPagamento === 'Cartão de Crédito';
+            onSaveNewExpense(
+              parsedQuick.descricao,
+              parsedQuick.valor,
+              new Date().getDate(),
+              parsedQuick.categoria,
+              !isCreditCard,
+              isCreditCard ? null : state.bancos[0]?.id || null,
+              1,
+              card ? { cartaoId: card.id, dataCompra: getLocalDateKey() } : null
+            );
+            onClose();
           },
-        ]
+        }))
       : []),
     ...filteredQuickActions.map((act) => ({
       id: act.id,
@@ -1890,20 +1922,25 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 expCat,
                 expPaga,
                 expPaga ? expBankId || null : null,
-                parcelasNum
+                parcelasNum,
+                expCartao ? { cartaoId: expCartao.id, dataCompra: expDataCompra || getLocalDateKey() } : null
               );
               setExpDesc('');
               setExpVal('');
               setExpDia('15');
               setExpPaga(false);
               setExpParcelas('1');
+              setExpCartaoId('');
+              setExpDataCompra(getLocalDateKey());
               onClose();
             }}
             className="flex min-h-0 flex-1 flex-col"
           >
             <div className="flex shrink-0 items-center justify-between pb-4">
               <h3 id="fintrack-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
-                Registrar Gasto em {formatMonthYear(state.competenciaAtual)}
+                {expCartao
+                  ? 'Registrar Compra no Cartão'
+                  : `Registrar Gasto em ${formatMonthYear(state.competenciaAtual)}`}
               </h3>
               <button type="button" onClick={onClose} aria-label="Fechar janela" className="min-h-[44px] min-w-[44px] inline-flex shrink-0 items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
                 <X className="w-4 h-4" aria-hidden="true" />
@@ -1924,6 +1961,27 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
               />
             </div>
+
+            {state.cartoes.length > 0 && (
+              <div>
+                <label htmlFor="exp-forma" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                  Forma de pagamento
+                </label>
+                <select
+                  id="exp-forma"
+                  value={expCartaoId}
+                  onChange={(e) => setExpCartaoId(e.target.value)}
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                >
+                  <option value="">Pix, débito ou dinheiro</option>
+                  {state.cartoes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Cartão de crédito: {c.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Atalhos rápidos de valor">
               {[25, 50, 100, 200, 350].map((v) => (
@@ -1957,6 +2015,22 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
                 />
               </div>
+              {expCartao ? (
+                <div>
+                  <label htmlFor="exp-compra" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                    Data da compra
+                  </label>
+                  <input
+                    id="exp-compra"
+                    type="date"
+                    required
+                    aria-describedby="exp-compra-ajuda"
+                    value={expDataCompra}
+                    onChange={(e) => setExpDataCompra(e.target.value)}
+                    className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
+                  />
+                </div>
+              ) : (
               <div>
                 <label htmlFor="exp-dia" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                   Dia Vencimento
@@ -1972,6 +2046,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white tabular-nums"
                 />
               </div>
+              )}
               <div>
                 <label htmlFor="exp-cat" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                   Categoria
@@ -1998,6 +2073,12 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </div>
             </div>
 
+            {expFatura && (
+              <p id="exp-compra-ajuda" className="text-xs text-slate-600 dark:text-slate-400">
+                Entra na fatura que fecha em {formatarDiaMes(expFatura.closeDate)} e vence em{' '}
+                {formatarDiaMes(expFatura.dueDate)}. O pagamento é feito pela fatura do cartão.
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div>
                 <label htmlFor="exp-parcelas" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
@@ -2026,6 +2107,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
               })()}
             </div>
 
+            {!expCartao && (
             <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-3">
               <label htmlFor="exp-paga" className="min-h-[44px] flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
                 <input
@@ -2057,6 +2139,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </div>
               )}
             </div>
+            )}
             </div>
 
             <div

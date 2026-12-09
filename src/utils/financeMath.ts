@@ -56,6 +56,8 @@ export interface ExpenseItem {
   parcelaAtual?: number;
   totalParcelas?: number;
   grupoParcelamentoId?: string;
+  cartaoId?: string | null;
+  dataCompra?: string | null;
 }
 
 export interface ExtraIncomeItem {
@@ -521,6 +523,50 @@ function diffDaysUTC(from: Date, to: Date): number {
   return Math.round((utcTo - utcFrom) / (1000 * 60 * 60 * 24));
 }
 
+function isoDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export interface CardInvoiceDates {
+  closeDate: Date;
+  dueDate: Date;
+}
+
+/**
+ * Determina o fechamento e o vencimento da fatura em que uma compra entra:
+ * antes do dia de corte, na fatura que fecha no próprio mês; a partir do dia de
+ * corte (inclusive), na fatura que fecha no mês seguinte.
+ */
+export function getCardInvoiceDates(
+  closingDay: number,
+  dueDay: number,
+  referenceDate: Date = new Date()
+): CardInvoiceDates {
+  const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  const currentDay = today.getDate();
+  const year = today.getFullYear();
+  const month = today.getMonth();
+
+  let closeDate: Date;
+  if (currentDay >= closingDay) {
+    // Fatura deste mês já fechou -> compra cai no fechamento do mês seguinte
+    closeDate = clampDateToMonth(year, month + 1, closingDay);
+  } else {
+    // Fatura deste mês ainda está aberta -> fecha neste mês
+    closeDate = clampDateToMonth(year, month, closingDay);
+  }
+
+  let dueDate: Date;
+  if (dueDay > closingDay) {
+    dueDate = clampDateToMonth(closeDate.getFullYear(), closeDate.getMonth(), dueDay);
+  } else {
+    // Vence no mês subsequente ao fechamento (ex: fecha dia 25, vence dia 05)
+    dueDate = clampDateToMonth(closeDate.getFullYear(), closeDate.getMonth() + 1, dueDay);
+  }
+
+  return { closeDate, dueDate };
+}
+
 /**
  * Calcula o prazo real em dias para pagar uma compra feita hoje no cartão de crédito.
  * Se hoje >= diaCorte, a compra entra na fatura que fecha no próximo mês.
@@ -532,28 +578,7 @@ export function calculateCreditCardGraceDays(
   referenceDate: Date = new Date()
 ): { daysToPay: number; statusLabel: 'Melhor Janela' | 'Prazo Médio' | 'Fatura Quase Fechando' } {
   const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
-  const currentDay = today.getDate();
-  const year = today.getFullYear();
-  const month = today.getMonth();
-
-  // Determina a data de fechamento da fatura em que a compra de hoje cairá
-  let statementCloseDate: Date;
-  if (currentDay >= closingDay) {
-    // Fatura deste mês já fechou -> compra cai no fechamento do mês seguinte
-    statementCloseDate = clampDateToMonth(year, month + 1, closingDay);
-  } else {
-    // Fatura deste mês ainda está aberta -> fecha neste mês
-    statementCloseDate = clampDateToMonth(year, month, closingDay);
-  }
-
-  // Determina a data de vencimento associada a esse fechamento
-  let statementDueDate: Date;
-  if (dueDay > closingDay) {
-    statementDueDate = clampDateToMonth(statementCloseDate.getFullYear(), statementCloseDate.getMonth(), dueDay);
-  } else {
-    // Vence no mês subsequente ao fechamento (ex: fecha dia 25, vence dia 05)
-    statementDueDate = clampDateToMonth(statementCloseDate.getFullYear(), statementCloseDate.getMonth() + 1, dueDay);
-  }
+  const { dueDate: statementDueDate } = getCardInvoiceDates(closingDay, dueDay, referenceDate);
 
   const daysToPay = Math.max(1, diffDaysUTC(today, statementDueDate));
 
@@ -565,6 +590,105 @@ export function calculateCreditCardGraceDays(
   }
 
   return { daysToPay, statusLabel };
+}
+
+export interface CardPurchaseInput {
+  cartaoId: string;
+  dataCompra: string;
+}
+
+export interface CardInvoiceEntry {
+  competencia: string;
+  expense: ExpenseItem;
+}
+
+export interface CardInvoiceSummary {
+  /** Total e lançamentos da fatura em abertura, em que compras feitas na data de referência entram. */
+  openTotal: number;
+  openCount: number;
+  openItems: CardInvoiceEntry[];
+  closesOn: string;
+  openDueOn: string;
+  closesInDays: number;
+  openDueInDays: number;
+  /** Fatura já fechada, mais próxima e ainda não paga. */
+  due: {
+    dueOn: string;
+    total: number;
+    count: number;
+    items: CardInvoiceEntry[];
+    /** Negativo quando a fatura já venceu. */
+    daysUntilDue: number;
+  } | null;
+  /** Soma de todas as compras não pagas do cartão (em abertura, a pagar e parcelas futuras). */
+  pendingTotal: number;
+}
+
+/**
+ * Agrupa as compras não pagas de um cartão pela data de vencimento da fatura.
+ * Cada lançamento pertence à fatura cujo vencimento cai no mês da competência,
+ * no dia de vencimento do próprio lançamento.
+ */
+export function summarizeCardInvoice(
+  despesasPorMes: Record<string, ExpenseItem[]>,
+  card: Pick<CreditCard, 'id' | 'diaCorte' | 'diaVencimento'>,
+  referenceDate: Date = new Date()
+): CardInvoiceSummary {
+  const { closeDate, dueDate } = getCardInvoiceDates(card.diaCorte, card.diaVencimento, referenceDate);
+  const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  const openDueTime = dueDate.getTime();
+
+  const openItems: CardInvoiceEntry[] = [];
+  const closedByDue = new Map<number, CardInvoiceEntry[]>();
+  const pendingValues: number[] = [];
+
+  for (const [competencia, list] of Object.entries(despesasPorMes)) {
+    const compMatch = /^(\d{4})-(\d{2})$/.exec(competencia);
+    if (!compMatch || !Array.isArray(list)) continue;
+    for (const expense of list) {
+      if (!expense || expense.paga || expense.cartaoId !== card.id) continue;
+      pendingValues.push(expense.valor);
+      const dueTime = clampDateToMonth(
+        parseInt(compMatch[1], 10),
+        parseInt(compMatch[2], 10) - 1,
+        expense.diaVencimento
+      ).getTime();
+      if (dueTime === openDueTime) {
+        openItems.push({ competencia, expense });
+      } else if (dueTime < openDueTime) {
+        const group = closedByDue.get(dueTime);
+        if (group) {
+          group.push({ competencia, expense });
+        } else {
+          closedByDue.set(dueTime, [{ competencia, expense }]);
+        }
+      }
+    }
+  }
+
+  const nextDueTime = closedByDue.size > 0 ? Math.min(...closedByDue.keys()) : null;
+  const dueItems = nextDueTime === null ? [] : closedByDue.get(nextDueTime) ?? [];
+
+  return {
+    openTotal: sumMoney(openItems.map((entry) => entry.expense.valor)),
+    openCount: openItems.length,
+    openItems,
+    closesOn: isoDateKey(closeDate),
+    openDueOn: isoDateKey(dueDate),
+    closesInDays: diffDaysUTC(today, closeDate),
+    openDueInDays: diffDaysUTC(today, dueDate),
+    due:
+      nextDueTime === null
+        ? null
+        : {
+            dueOn: isoDateKey(new Date(nextDueTime)),
+            total: sumMoney(dueItems.map((entry) => entry.expense.valor)),
+            count: dueItems.length,
+            items: dueItems,
+            daysUntilDue: diffDaysUTC(today, new Date(nextDueTime)),
+          },
+    pendingTotal: sumMoney(pendingValues),
+  };
 }
 
 /**
@@ -1326,6 +1450,8 @@ export function generateInstallmentExpenses(params: {
   natureza?: 'essencial' | 'estilo_vida';
   contaOrigemId?: string | null;
   contaOrigem?: string;
+  cartaoId?: string | null;
+  dataCompra?: string | null;
 }): Record<string, ExpenseItem[]> {
   const valorTotal = Number(params.valorTotal);
   if (!Number.isFinite(valorTotal) || valorTotal <= 0 || valorTotal > MAX_SAFE_MONEY) {
@@ -1372,6 +1498,8 @@ export function generateInstallmentExpenses(params: {
       parcelaAtual,
       totalParcelas: n,
       grupoParcelamentoId: params.baseId,
+      ...(params.cartaoId ? { cartaoId: params.cartaoId } : {}),
+      ...(params.dataCompra ? { dataCompra: params.dataCompra } : {}),
     };
 
     if (!result[compKey]) {

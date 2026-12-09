@@ -159,3 +159,34 @@ test('SHEET-05: Cancelar Lançamento fecha e devolve o foco ao acionador', async
   await expect(trigger).toBeVisible();
   await expect(trigger).toBeFocused();
 });
+
+test('SHEET-06: cartão de crédito troca o débito imediato pela data da compra', async ({ page }) => {
+  const dialog = page.getByRole('dialog');
+  const hoje = new Date();
+  const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+
+  await expect(dialog.locator('#exp-paga')).toBeVisible();
+  await expect(dialog.locator('#exp-dia')).toBeVisible();
+
+  const forma = dialog.getByLabel('Forma de pagamento', { exact: true });
+  await forma.selectOption({ label: 'Cartão de crédito: Nubank Ultravioleta' });
+  await expect(dialog.locator('#exp-paga')).toHaveCount(0);
+  await expect(dialog.locator('#exp-dia')).toHaveCount(0);
+  await expect(dialog.locator('#exp-compra')).toHaveValue(hojeIso);
+  await expect(dialog.getByText(/Entra na fatura que fecha em/)).toBeVisible();
+
+  await page.fill('#exp-desc', 'Compra na sheet');
+  await page.fill('#exp-val', '39,90');
+  await dialog.getByRole('button', { name: 'Registrar Gasto', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  const state = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? 'null'),
+    STORAGE_KEY
+  );
+  const compras = Object.values(state.despesasPorMes)
+    .flat()
+    .filter((d: { descricao: string }) => d.descricao === 'Compra na sheet');
+  expect(compras).toHaveLength(1);
+  expect(compras[0]).toMatchObject({ cartaoId: 'card_demo_nubank', paga: false, dataCompra: hojeIso });
+});

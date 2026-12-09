@@ -1,5 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createDemoSampleState, STORAGE_KEY } from '../../src/utils/storage';
+import { getCardInvoiceDates } from '../../src/utils/financeMath';
+
+const readStoredState = (page: Page) =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), STORAGE_KEY);
+
+const competenciaDaFatura = (diaCorte: number, diaVencimento: number) => {
+  const { dueDate } = getCardInvoiceDates(diaCorte, diaVencimento, new Date());
+  return `${dueDate.getFullYear()}-${String(dueDate.getMonth() + 1).padStart(2, '0')}`;
+};
 
 const openCards = async (page: Page) => {
   const fixture = createDemoSampleState();
@@ -100,4 +109,105 @@ test('DESKTOP-21: resumo e simulador mantêm valores e interações com linguage
   await panel.getByLabel('Desconto à vista (%)', { exact: true }).fill('20');
   await expect.poll(() => result.innerText()).not.toBe(before);
   await expect(result).toContainText('Desconto de equilíbrio');
+});
+
+test('DESKTOP-22: compra lançada no cartão alimenta a fatura calculada sem debitar o banco', async ({ page }) => {
+  await openCards(page);
+  const panel = page.locator('#tabpanel-cartoes');
+  const saldosAntes = ((await readStoredState(page))?.bancos ?? []).map((b: { saldo: number }) => b.saldo);
+
+  // Sem compras lançadas, o cartão explica o que fazer e já abre o formulário com ele selecionado
+  const cartaoVazio = panel.getByTestId('card-item').first();
+  await expect(cartaoVazio.getByText('Nenhuma compra lançada neste cartão', { exact: true })).toBeVisible();
+  await cartaoVazio.getByRole('button', { name: 'Registrar Compra no Cartão', exact: true }).click();
+  const dialogDoCartao = page.getByRole('dialog');
+  await expect(dialogDoCartao.getByLabel('Forma de pagamento', { exact: true })).toHaveValue('card_demo_nubank');
+  await expect(dialogDoCartao.getByRole('heading', { name: 'Registrar Compra no Cartão', exact: true })).toBeVisible();
+  await dialogDoCartao.getByRole('button', { name: 'Cancelar Lançamento', exact: true }).click();
+  await expect(dialogDoCartao).toHaveCount(0);
+
+  // Abrindo pelo caminho normal, nenhum cartão vem pré-selecionado
+  await page.getByRole('button', { name: 'Registrar Gasto', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Forma de pagamento', { exact: true })).toHaveValue('');
+  await dialog
+    .getByLabel('Forma de pagamento', { exact: true })
+    .selectOption({ label: 'Cartão de crédito: Nubank Ultravioleta' });
+  await expect(dialog.locator('#exp-paga')).toHaveCount(0);
+  await expect(dialog.locator('#exp-dia')).toHaveCount(0);
+  await expect(dialog.locator('#exp-compra')).toBeVisible();
+  await page.fill('#exp-desc', 'Janta no restaurante');
+  await page.fill('#exp-val', '85,90');
+  await dialog.getByRole('button', { name: 'Registrar Gasto', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const cartao = panel.getByTestId('card-item').first();
+  await expect(cartao.getByText('1 compra lançada', { exact: false })).toBeVisible();
+  const listaDaFatura = cartao.getByRole('list', {
+    name: 'Compras na fatura aberta de Nubank Ultravioleta',
+  });
+  await expect(listaDaFatura.getByText('Janta no restaurante', { exact: true })).toBeVisible();
+  await expect(listaDaFatura.getByText('R$ 85,90', { exact: true })).toBeVisible();
+  await expect(cartao.getByText('Sem lançamento: R$ 1.334,90', { exact: true })).toBeVisible();
+  await expect(
+    cartao.getByRole('progressbar', { name: 'Uso do limite de Nubank Ultravioleta' })
+  ).toHaveAttribute('aria-valuenow', '12');
+
+  const state = await readStoredState(page);
+  const competencia = competenciaDaFatura(10, 17);
+  const compra = state.despesasPorMes[competencia].find((d: { descricao: string }) => d.descricao === 'Janta no restaurante');
+  expect(compra).toMatchObject({ cartaoId: 'card_demo_nubank', diaVencimento: 17, paga: false });
+  expect(state.bancos.map((b: { saldo: number }) => b.saldo)).toEqual(saldosAntes);
+});
+
+test('DESKTOP-23: Ctrl+K com "cartão" vincula direto quando há um único cartão', async ({ page }) => {
+  await openCards(page);
+  const hoje = new Date();
+  const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+
+  await page.keyboard.press('Control+k');
+  await page.locator('#cmdk-search-input').fill('janta 80 cartão');
+  await page.locator('#cmdk-opt-quick-expense-nlp').click();
+
+  const state = await readStoredState(page);
+  const competencia = competenciaDaFatura(10, 17);
+  const compra = state.despesasPorMes[competencia].find((d: { descricao: string }) => d.descricao.toLowerCase().includes('janta'));
+  expect(compra).toMatchObject({
+    cartaoId: 'card_demo_nubank',
+    diaVencimento: 17,
+    paga: false,
+    dataCompra: hojeIso,
+  });
+});
+
+test('DESKTOP-24: Ctrl+K com "cartão" oferece um lançamento por cartão quando há mais de um', async ({ page }) => {
+  const fixture = createDemoSampleState();
+  fixture.cartoes.push({
+    id: 'card_demo_inter',
+    nome: 'Inter Gold',
+    diaCorte: 5,
+    diaVencimento: 12,
+    beneficio: 'Milhas',
+    limiteTotal: 6000,
+    faturaAtual: 0,
+  });
+  await page.addInitScript(
+    ({ key, state }) => {
+      localStorage.setItem(key, JSON.stringify(state));
+      localStorage.setItem('FINTRACK_PRIVACIDADE', '0');
+      localStorage.setItem('FINTRACK_M3_THEME', 'light');
+    },
+    { key: STORAGE_KEY, state: fixture }
+  );
+  await page.goto('/');
+
+  await page.keyboard.press('Control+k');
+  await page.locator('#cmdk-search-input').fill('janta 80 cartão');
+  await expect(page.locator('#cmdk-opt-quick-expense-nlp')).toContainText('Nubank Ultravioleta');
+  await page.locator('#cmdk-opt-quick-expense-nlp-card_demo_inter').click();
+
+  const state = await readStoredState(page);
+  const competencia = competenciaDaFatura(5, 12);
+  const compra = state.despesasPorMes[competencia].find((d: { descricao: string }) => d.descricao.toLowerCase().includes('janta'));
+  expect(compra).toMatchObject({ cartaoId: 'card_demo_inter', diaVencimento: 12, paga: false });
 });

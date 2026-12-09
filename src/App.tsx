@@ -29,6 +29,7 @@ import {
   applyExpensePaymentToAccount,
   BankAccount,
   Caixinha,
+  CardPurchaseInput,
   CreditCard,
   DebtItem,
   deleteExpenseFromList,
@@ -38,6 +39,7 @@ import {
   ExtraIncomeItem,
   fromCents,
   generateInstallmentExpenses,
+  getCardInvoiceDates,
   getNextPaydayInfo,
   MAX_SAFE_MONEY,
   payExpenseInList,
@@ -184,6 +186,7 @@ export default function App() {
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [quickEditConfig, setQuickEditConfig] = useState<QuickEditConfig | null>(null);
+  const [expenseFormCard, setExpenseFormCard] = useState<{ cardId: string; token: number } | null>(null);
   const [privacyMode, setPrivacyMode] = useState<boolean>(() => safeGetStorageItem('FINTRACK_PRIVACIDADE') === '1');
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     const saved = safeGetStorageItem('FINTRACK_M3_THEME');
@@ -953,6 +956,87 @@ export default function App() {
   };
 
   // Despesas handlers (com simetria exata de pagamento e estorno!)
+
+  // Compra no cartão de crédito: entra como pendente na competência em que a fatura vence.
+  // O banco só é debitado quando a fatura é paga, nunca no lançamento.
+  const handleSaveCardPurchase = (
+    descricao: string,
+    valor: number,
+    categoria: ExpenseItem['categoria'],
+    totalParcelas: number,
+    card: CreditCard,
+    dataCompra: string
+  ) => {
+    const safeValor = Math.max(0, Number(valor) || 0);
+    const parcelas = Math.max(1, Math.min(48, Math.trunc(Number(totalParcelas) || 1)));
+    const todayIso = getLocalDateKey();
+    const purchaseIso = /^\d{4}-\d{2}-\d{2}$/.test(dataCompra) ? dataCompra : todayIso;
+    const [purchaseYear, purchaseMonth, purchaseDay] = purchaseIso.split('-').map(Number);
+    const { dueDate } = getCardInvoiceDates(
+      card.diaCorte,
+      card.diaVencimento,
+      new Date(purchaseYear, purchaseMonth - 1, purchaseDay)
+    );
+    const comp = `${dueDate.getFullYear()}-${String(dueDate.getMonth() + 1).padStart(2, '0')}`;
+    const snapshotDespesas = structuredClone(state.despesasPorMes);
+
+    if (parcelas > 1) {
+      const installmentsByMonth = generateInstallmentExpenses({
+        baseId: genId('parc'),
+        descricao,
+        valorTotal: safeValor,
+        totalParcelas: parcelas,
+        competenciaInicial: comp,
+        categoria,
+        vencimentoDia: card.diaVencimento,
+        cartaoId: card.id,
+        dataCompra: purchaseIso,
+      });
+
+      setState((prev) => {
+        const nextDespesasPorMes = { ...prev.despesasPorMes };
+        for (const [monthKey, items] of Object.entries(installmentsByMonth)) {
+          nextDespesasPorMes[monthKey] = [...(nextDespesasPorMes[monthKey] || []), ...items];
+        }
+        return { ...prev, despesasPorMes: nextDespesasPorMes };
+      });
+    } else {
+      const newExp: ExpenseItem = {
+        id: genId('d'),
+        moldeId: null,
+        descricao,
+        valor: safeValor,
+        diaVencimento: card.diaVencimento,
+        categoria,
+        paga: false,
+        dataPagamento: null,
+        contaOrigem: null,
+        contaOrigemId: null,
+        formaPagamento: 'Cartão de Crédito',
+        cartaoId: card.id,
+        dataCompra: purchaseIso,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        despesasPorMes: {
+          ...prev.despesasPorMes,
+          [comp]: [...(prev.despesasPorMes[comp] || []), newExp],
+        },
+      }));
+    }
+
+    const vencimento = `${String(dueDate.getDate()).padStart(2, '0')}/${String(dueDate.getMonth() + 1).padStart(2, '0')}`;
+    showToast(
+      parcelas > 1
+        ? `Compra "${descricao}" (${parcelas}x, total ${fmtBRL(safeValor)}) registrada no ${card.nome}. Vence em ${vencimento}.`
+        : `Compra "${descricao}" (${fmtBRL(safeValor)}) registrada no ${card.nome}. Vence em ${vencimento}.`,
+      () => {
+        setState((prev) => ({ ...prev, despesasPorMes: snapshotDespesas }));
+      }
+    );
+  };
+
   const handleSaveNewExpense = (
     descricao: string,
     valor: number,
@@ -960,8 +1044,15 @@ export default function App() {
     categoria: ExpenseItem['categoria'],
     paga: boolean,
     bankId: string | null,
-    totalParcelas = 1
+    totalParcelas = 1,
+    cartao: CardPurchaseInput | null = null
   ) => {
+    const card = cartao ? state.cartoes.find((c) => c.id === cartao.cartaoId) : undefined;
+    if (card && cartao) {
+      handleSaveCardPurchase(descricao, valor, categoria, totalParcelas, card, cartao.dataCompra);
+      return;
+    }
+
     const safeValor = Math.max(0, Number(valor) || 0);
     const parcelas = Math.max(1, Math.min(48, Math.trunc(Number(totalParcelas) || 1)));
     const comp = state.competenciaAtual;
@@ -2624,7 +2715,7 @@ export default function App() {
             onRequestEditCardInvoice={(cardId, cardNome, currentInvoice) => {
               openQuickEdit(
                 `Fatura Aberta — ${cardNome}`,
-                'Atualize o valor acumulado da fatura deste cartão no mês.',
+                'Informe o valor da fatura mostrado no app do banco. O FinTrack compara com o que você lançou.',
                 currentInvoice,
                 (newInvoice) => {
                   setState((prev) => ({
@@ -2639,13 +2730,27 @@ export default function App() {
             }}
             onDeleteCard={(cardId) => {
               const snapshotCartoes = structuredClone(state.cartoes);
+              const vinculadas = Object.values(state.despesasPorMes)
+                .flat()
+                .filter((d) => d.cartaoId === cardId && !d.paga).length;
               setState((prev) => ({
                 ...prev,
                 cartoes: prev.cartoes.filter((c) => c.id !== cardId),
               }));
-              showToast('Cartão removido.', () => {
-                setState((prev) => ({ ...prev, cartoes: snapshotCartoes }));
-              });
+              showToast(
+                vinculadas > 0
+                  ? `Cartão removido. ${vinculadas} ${
+                      vinculadas === 1 ? 'compra lançada continua' : 'compras lançadas continuam'
+                    } em Despesas, sem vínculo com o cartão.`
+                  : 'Cartão removido.',
+                () => {
+                  setState((prev) => ({ ...prev, cartoes: snapshotCartoes }));
+                }
+              );
+            }}
+            onOpenCardPurchase={(cardId) => {
+              setExpenseFormCard({ cardId, token: Date.now() });
+              setActiveModal('newExpense');
             }}
             />
           </Suspense>
@@ -2806,6 +2911,7 @@ export default function App() {
           setQuickEditConfig(null);
         }}
         onOpenModal={(modal) => setActiveModal(modal)}
+        expenseFormCard={expenseFormCard}
         onNavigate={(tab) => setActiveTab(tab)}
         onTogglePrivacyMode={() => setPrivacyMode((current) => !current)}
         onToggleDarkMode={() => setDarkMode((current) => !current)}

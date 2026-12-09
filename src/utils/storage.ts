@@ -277,6 +277,18 @@ export function safeStr(val: unknown, fallback = '', maxLen = MAX_STRING_LEN): s
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
+function isIsoCalendarDate(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+  if (!match) return false;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return (
+    date.getFullYear() === Number(match[1]) &&
+    date.getMonth() === Number(match[2]) - 1 &&
+    date.getDate() === Number(match[3])
+  );
+}
+
 function finiteNum(
   val: unknown,
   fallback: number,
@@ -572,7 +584,12 @@ function parseDespesasMolde(
   return result;
 }
 
-function parseSingleExpenseItem(d: any, compKey: string, idx: number): ExpenseItem {
+function parseSingleExpenseItem(
+  d: any,
+  compKey: string,
+  idx: number,
+  cardIds: ReadonlySet<string>
+): ExpenseItem {
   const categoria = VALID_EXPENSE_CATEGORIES.has(d.categoria) ? d.categoria : 'Outros';
   const natureza = d.natureza === 'essencial' || d.natureza === 'estilo_vida' ? d.natureza : undefined;
   const parcelaAtual =
@@ -584,6 +601,9 @@ function parseSingleExpenseItem(d: any, compKey: string, idx: number): ExpenseIt
       ? Math.trunc(finiteNum(d.totalParcelas, 1, 1, MAX_INSTALLMENTS))
       : undefined;
   const grupoParcelamentoId = safeStr(d.grupoParcelamentoId, '') || undefined;
+  const cartaoId = safeStr(d.cartaoId, '');
+  const linkedCartaoId = cardIds.has(cartaoId) ? cartaoId : undefined;
+  const dataCompra = linkedCartaoId && isIsoCalendarDate(d.dataCompra) ? d.dataCompra : undefined;
   return {
     id: safeStr(d.id, `d_${compKey.replace('-', '')}_${idx + 1}`),
     moldeId: safeStr(d.moldeId, '') || null,
@@ -600,12 +620,15 @@ function parseSingleExpenseItem(d: any, compKey: string, idx: number): ExpenseIt
     ...(parcelaAtual !== undefined ? { parcelaAtual } : {}),
     ...(totalParcelas !== undefined ? { totalParcelas } : {}),
     ...(grupoParcelamentoId !== undefined ? { grupoParcelamentoId } : {}),
+    ...(linkedCartaoId ? { cartaoId: linkedCartaoId } : {}),
+    ...(dataCompra ? { dataCompra } : {}),
   };
 }
 
 function parseDespesasPorMes(
   rawMeses: any,
-  fallback: Record<string, ExpenseItem[]>
+  fallback: Record<string, ExpenseItem[]>,
+  cardIds: ReadonlySet<string>
 ): Record<string, ExpenseItem[]> {
   if (!rawMeses || typeof rawMeses !== 'object' || Array.isArray(rawMeses)) return fallback;
   const cleanMes: Record<string, ExpenseItem[]> = {};
@@ -616,7 +639,7 @@ function parseDespesasPorMes(
       for (let idx = 0; idx < limited.length; idx++) {
         const d = limited[idx];
         if (!d || typeof d !== 'object') continue;
-        items.push(parseSingleExpenseItem(d, k, idx));
+        items.push(parseSingleExpenseItem(d, k, idx, cardIds));
       }
       cleanMes[k] = items;
     }
@@ -753,7 +776,11 @@ export function normalizeState(raw: any): AppState {
   }
 
   base.despesasFixasMolde = parseDespesasMolde(src.despesasFixasMolde, base.despesasFixasMolde);
-  base.despesasPorMes = parseDespesasPorMes(src.despesasPorMes, base.despesasPorMes);
+  base.despesasPorMes = parseDespesasPorMes(
+    src.despesasPorMes,
+    base.despesasPorMes,
+    new Set(base.cartoes.map((c) => c.id))
+  );
   base.receitasPorMes = parseReceitasPorMes(src.receitasPorMes, base.receitasPorMes);
   base.movimentacoes = parseMovimentacoes(src.movimentacoes, base.movimentacoes);
   base.salariosRecebidosMeses = parseSalariosRecebidosMeses(

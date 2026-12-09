@@ -23,6 +23,7 @@ import {
   parseDecimalBR,
   parseQuickExpenseCommand,
   subMoney,
+  summarizeCardInvoice,
   sumMoney,
   sumMonthlyExtraIncome,
 } from '../utils/financeMath';
@@ -132,7 +133,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const totalCaixinhas = sumMoney(state.caixinhas.map((c) => c.saldo || 0));
   const totalAportesPlanejados = sumMoney(state.caixinhas.map((c) => c.aporteMensal || 0));
   const contasPendentes = sumMoney(despesasMes.filter((d) => !d.paga).map((d) => d.valor || 0));
-  const totalFaturasCartao = sumMoney(state.cartoes.map((c) => c.faturaAtual || 0));
+  const totalFaturasCartao = sumMoney(
+    state.cartoes.map((c) =>
+      Math.max(c.faturaAtual || 0, summarizeCardInvoice(state.despesasPorMes, c).openTotal)
+    )
+  );
   const totalDividas = sumMoney((state.dividas || []).map((d) => d.saldoDevedor || 0));
   const despesasMesTotal = sumMoney(despesasMes.map((d) => d.valor || 0));
   const salarioLiquido = state.salario.liquido || 0;

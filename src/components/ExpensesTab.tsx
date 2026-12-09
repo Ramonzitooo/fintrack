@@ -763,6 +763,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
               const isEssencial = isEssentialCategory(d.categoria, d.natureza);
               const dueStatus = classifyExpenseDueStatus(d, comp);
               const dueBadge = DUE_STATUS_BADGES[dueStatus];
+              const cartaoDaDespesa = d.cartaoId
+                ? state.cartoes.find((c) => c.id === d.cartaoId)
+                : undefined;
               return (
                 <div
                   key={d.id}
@@ -803,6 +806,10 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                           <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                             Paga {d.dataPagamento ? `em ${d.dataPagamento}` : ''}{' '}
                             {d.contaOrigem ? `(${d.contaOrigem})` : ''}
+                          </span>
+                        ) : cartaoDaDespesa ? (
+                          <span className="text-amber-700 dark:text-amber-400 font-medium">
+                            Aguardando a fatura do cartão {cartaoDaDespesa.nome} · Vence dia {d.diaVencimento}
                           </span>
                         ) : (
                           <span className="text-amber-700 dark:text-amber-400 font-medium">

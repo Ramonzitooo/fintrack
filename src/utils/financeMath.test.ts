@@ -45,6 +45,9 @@ import {
   MAX_LEDGER_ITEMS,
   appendLedgerEntry,
   evaluatePocketPurchase,
+  getCardInvoiceDates,
+  summarizeCardInvoice,
+  type ExpenseItem,
   type LedgerEntry,
 } from './financeMath.ts';
 import {
@@ -52,6 +55,7 @@ import {
   MAX_COLLECTION_ITEMS,
   MAX_STRING_LEN,
   LAST_BACKUP_AT_KEY,
+  getLocalDateKey,
   sanitizeCsvCell,
   safeJsonParse,
   normalizeState,
@@ -1622,3 +1626,185 @@ test('46. calculateMonthPaceProjection usa o mês atual quando a competência é
   assert.equal(result.periodEndLabel, '31/12');
   assert.equal(result.dailyPace, 14.29);
 });
+
+const compraNoCartao = (overrides: Partial<ExpenseItem> = {}) => ({
+  id: 'cmp',
+  moldeId: null,
+  descricao: 'Compra',
+  valor: 0,
+  diaVencimento: 17,
+  paga: false,
+  categoria: 'Alimentação' as const,
+  dataPagamento: null,
+  contaOrigem: null,
+  contaOrigemId: null,
+  cartaoId: 'c1',
+  ...overrides,
+});
+
+test('47. getCardInvoiceDates determina fechamento e vencimento da fatura de uma compra', () => {
+  // Compra em 09/05, fecha dia 10, vence dia 17 -> fecha em 10/05 e vence em 17/05
+  const antesDoCorte = getCardInvoiceDates(10, 17, new Date(2026, 4, 9));
+  assert.equal(getLocalDateKey(antesDoCorte.closeDate), '2026-05-10');
+  assert.equal(getLocalDateKey(antesDoCorte.dueDate), '2026-05-17');
+
+  // Compra no dia do corte (10/05) -> cai na fatura que fecha em 10/06 e vence em 17/06
+  const noDiaDoCorte = getCardInvoiceDates(10, 17, new Date(2026, 4, 10));
+  assert.equal(getLocalDateKey(noDiaDoCorte.closeDate), '2026-06-10');
+  assert.equal(getLocalDateKey(noDiaDoCorte.dueDate), '2026-06-17');
+
+  // Cartão que fecha dia 25 e vence dia 05 do mês seguinte: compra em 20/05 -> fecha 25/05, vence 05/06
+  const venceNoMesSeguinte = getCardInvoiceDates(25, 5, new Date(2026, 4, 20));
+  assert.equal(getLocalDateKey(venceNoMesSeguinte.closeDate), '2026-05-25');
+  assert.equal(getLocalDateKey(venceNoMesSeguinte.dueDate), '2026-06-05');
+
+  // Corte dia 31 em fevereiro não vira: fecha em 28/02 e vence em 05/03
+  const corteDia31 = getCardInvoiceDates(31, 5, new Date(2026, 1, 10));
+  assert.equal(getLocalDateKey(corteDia31.closeDate), '2026-02-28');
+  assert.equal(getLocalDateKey(corteDia31.dueDate), '2026-03-05');
+});
+
+test('48. summarizeCardInvoice separa fatura em abertura, fatura a pagar e parcelas futuras', () => {
+  const cartao = { id: 'c1', diaCorte: 10, diaVencimento: 17 };
+  const despesasPorMes = {
+    '2026-11': [compraNoCartao({ id: 'd', valor: 300 })],
+    '2026-12': [
+      compraNoCartao({ id: 'a', valor: 120.1 }),
+      compraNoCartao({ id: 'b', valor: 45.9, paga: true }),
+      compraNoCartao({ id: 'c', valor: 39.9 }),
+      compraNoCartao({ id: 'f', valor: 999, cartaoId: 'c2' }),
+      compraNoCartao({ id: 'g', valor: 999, cartaoId: null }),
+    ],
+    '2027-01': [compraNoCartao({ id: 'e', valor: 50 })],
+  };
+
+  // Em 05/12 a fatura em abertura fecha em 10/12 e vence em 17/12
+  const antesDoCorte = summarizeCardInvoice(despesasPorMes, cartao, new Date(2026, 11, 5));
+  assert.equal(antesDoCorte.closesOn, '2026-12-10');
+  assert.equal(antesDoCorte.openDueOn, '2026-12-17');
+  assert.equal(antesDoCorte.openTotal, 160);
+  assert.equal(antesDoCorte.openCount, 2);
+  assert.deepEqual(
+    antesDoCorte.openItems.map((entry) => entry.expense.id),
+    ['a', 'c']
+  );
+  assert.equal(antesDoCorte.due?.dueOn, '2026-11-17');
+  assert.equal(antesDoCorte.due?.total, 300);
+  assert.equal(antesDoCorte.due?.count, 1);
+  assert.equal(antesDoCorte.pendingTotal, 510);
+  assert.equal(antesDoCorte.closesInDays, 5);
+  assert.equal(antesDoCorte.openDueInDays, 12);
+  assert.equal(antesDoCorte.due?.daysUntilDue, -18);
+
+  // Em 15/12 a fatura de dezembro já fechou: vira a fatura a pagar e janeiro fica em abertura
+  const depoisDoCorte = summarizeCardInvoice(despesasPorMes, cartao, new Date(2026, 11, 15));
+  assert.equal(depoisDoCorte.closesOn, '2027-01-10');
+  assert.equal(depoisDoCorte.openTotal, 50);
+  assert.equal(depoisDoCorte.due?.dueOn, '2026-11-17');
+  assert.equal(depoisDoCorte.due?.total, 300);
+  assert.equal(depoisDoCorte.pendingTotal, 510);
+  assert.equal(depoisDoCorte.closesInDays, 26);
+  assert.equal(depoisDoCorte.due?.daysUntilDue, -28);
+});
+
+test('49. summarizeCardInvoice soma em centavos exatos e devolve fatura vazia sem compras', () => {
+  const cartao = { id: 'c1', diaCorte: 10, diaVencimento: 17 };
+
+  const centavosExatos = summarizeCardInvoice(
+    {
+      '2026-12': [
+        compraNoCartao({ id: 'a', valor: 0.1 }),
+        compraNoCartao({ id: 'c', valor: 0.2 }),
+      ],
+    },
+    cartao,
+    new Date(2026, 11, 5)
+  );
+  assert.equal(centavosExatos.openTotal, 0.3);
+
+  const vazia = summarizeCardInvoice({}, cartao, new Date(2026, 11, 5));
+  assert.equal(vazia.openTotal, 0);
+  assert.equal(vazia.openCount, 0);
+  assert.equal(vazia.pendingTotal, 0);
+  assert.equal(vazia.due, null);
+  assert.equal(vazia.closesOn, '2026-12-10');
+  assert.equal(vazia.openDueOn, '2026-12-17');
+});
+
+test('50. generateInstallmentExpenses propaga cartaoId e dataCompra para todas as parcelas', () => {
+  const parcelas = generateInstallmentExpenses({
+    baseId: 'parc_cartao',
+    descricao: 'Notebook',
+    valorTotal: 300,
+    totalParcelas: 3,
+    competenciaInicial: '2026-12',
+    categoria: 'Outros',
+    vencimentoDia: 17,
+    cartaoId: 'c1',
+    dataCompra: '2026-12-08',
+  });
+
+  const parcelasDoCartao = Object.values(parcelas).flat();
+  assert.deepEqual(
+    parcelasDoCartao.map((item) => item.cartaoId),
+    ['c1', 'c1', 'c1']
+  );
+  assert.deepEqual(
+    parcelasDoCartao.map((item) => item.dataCompra),
+    ['2026-12-08', '2026-12-08', '2026-12-08']
+  );
+
+  const semCartao = generateInstallmentExpenses({
+    baseId: 'parc_pix',
+    descricao: 'Notebook',
+    valorTotal: 300,
+    totalParcelas: 2,
+    competenciaInicial: '2026-12',
+    categoria: 'Outros',
+    vencimentoDia: 10,
+  });
+  const parcelasSemCartao = Object.values(semCartao).flat();
+  assert.equal(
+    parcelasSemCartao.every((item) => !('cartaoId' in item) && !('dataCompra' in item)),
+    true
+  );
+});
+
+test('51. normalizeState valida cartaoId e dataCompra das despesas vinculadas a cartão', () => {
+  const semVinculo = (expense: ExpenseItem) =>
+    !('cartaoId' in expense) && !('dataCompra' in expense);
+  const norm = normalizeState({
+    cartoes: [
+      { id: 'card_1', nome: 'Nubank', diaCorte: 10, diaVencimento: 17, beneficio: 'Cashback', limiteTotal: 5000, faturaAtual: 0 },
+    ],
+    despesasPorMes: {
+      '2026-12': [
+        { id: 'ok', descricao: 'Válida', valor: 10, diaVencimento: 17, paga: false, categoria: 'Lazer', cartaoId: 'card_1', dataCompra: '2026-12-08' },
+        { id: 'fantasma', descricao: 'Cartão inexistente', valor: 10, diaVencimento: 17, paga: false, categoria: 'Lazer', cartaoId: 'card_fantasma', dataCompra: '2026-12-08' },
+        { id: 'tipo_errado', descricao: 'Tipo errado', valor: 10, diaVencimento: 17, paga: false, categoria: 'Lazer', cartaoId: { id: 'card_1' }, dataCompra: 20261208 },
+        { id: 'controle', descricao: 'Caractere de controle', valor: 10, diaVencimento: 17, paga: false, categoria: 'Lazer', cartaoId: 'card\u0000_1' },
+        { id: 'data_impossivel', descricao: 'Data impossível', valor: 10, diaVencimento: 17, paga: false, categoria: 'Lazer', cartaoId: 'card_1', dataCompra: '2026-02-30' },
+        { id: 'data_fora_formato', descricao: 'Data fora do formato', valor: 10, diaVencimento: 17, paga: false, categoria: 'Lazer', cartaoId: 'card_1', dataCompra: '08/12/2026' },
+        { id: 'legada', descricao: 'Backup antigo sem vínculo', valor: 10, diaVencimento: 17, paga: false, categoria: 'Lazer' },
+      ],
+    },
+  });
+
+  const [valida, fantasma, tipoErrado, controle, dataImpossivel, dataForaFormato, legada] = norm.despesasPorMes['2026-12'];
+  assert.equal(valida.cartaoId, 'card_1');
+  assert.equal(valida.dataCompra, '2026-12-08');
+  // Vínculo com cartão inexistente é removido por completo, sem deixar chave órfã
+  assert.equal(semVinculo(fantasma), true);
+  assert.equal(semVinculo(tipoErrado), true);
+  assert.equal(controle.cartaoId, 'card_1');
+  assert.equal(dataImpossivel.cartaoId, 'card_1');
+  assert.equal('dataCompra' in dataImpossivel, false);
+  assert.equal(dataForaFormato.cartaoId, 'card_1');
+  assert.equal('dataCompra' in dataForaFormato, false);
+  assert.equal(semVinculo(legada), true);
+
+  // A leitura é idempotente: reler o estado já normalizado não altera nada
+  const relido = normalizeState(JSON.parse(JSON.stringify(norm)));
+  assert.deepEqual(relido, norm);
+});
+
