@@ -2115,7 +2115,7 @@ export default function App() {
             className="hidden xl:mt-6 xl:flex xl:w-full xl:flex-col xl:items-stretch xl:gap-5"
           >
             {desktopNavGroups.map((group) => (
-              <div key={group.label} className="space-y-1">
+              <div key={group.label} role="group" aria-label={group.label} className="space-y-1">
                 <p
                   aria-hidden="true"
                   className="px-3 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400"
