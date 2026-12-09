@@ -230,7 +230,11 @@ test('DESKTOP-08: 50/30/20 e Radar do dia formam 7/5 e reduzem a rolagem', async
     documentHeight: document.documentElement.scrollHeight,
   }));
   expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewport);
-  expect(dimensions.documentHeight).toBeLessThan(3000);
+  // O teto cobre a grade 7/5 e as seções "Projeção" e "Próximos pagamentos", que entraram
+  // depois do teto original de 3000 e ocupam cerca de 270 px. A página mede 3115 px no
+  // Windows, com a fonte de fallback do sistema; a folga até 3300 absorve a diferença de
+  // métricas de fonte entre plataformas sem esconder uma seção nova empilhada sem revisão.
+  expect(dimensions.documentHeight).toBeLessThan(3300);
 });
 
 test('DESKTOP-09: blocos analíticos usam títulos H2 consistentes', async ({ page }) => {
