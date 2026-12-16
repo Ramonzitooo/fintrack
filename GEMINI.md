@@ -33,7 +33,7 @@ A aplicação opera em duas frentes interoperáveis:
 │ • Versão Legado:   HTML5 + CSS3 + JS Vanilla autocontido (app.html)    │
 │ • Armazenamento:   Web Storage (localStorage) + Cofre AES-256-GCM      │
 │ • PWA & Blindagem: Offline-First (Service Worker + CSP + zero fontes externas) │
-│ • Testes & CI/CD: Node.js Native Test Suite (101 testes unitários TS: 57 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath + 6 suítes legado) │
+│ • Testes & CI/CD: Node.js Native Test Suite (123 testes unitários TS: 67 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath + 8 statementImport + 4 diagnostics, mais 6 suítes legado e a suíte Playwright) │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -113,7 +113,9 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
 
 2. **Bancos & Saldos (`tab-bancos`):**
    * Gestão de contas bancárias, contas de pagamento e carteira física com **edição inline (CRUD)** de instituição, modalidade, saldo e rentabilidade.
-   * **Extrato de Movimentações Recentes:** Histórico auditável local (`MAX_LEDGER_ITEMS = 500`) de pagamentos, estornos, salários, receitas extras, transferências Pix e aportes/resgates em caixinhas, com filtros por direção.
+   * **Extrato de Movimentações Recentes:** Histórico auditável local (`MAX_LEDGER_ITEMS = 500`) de pagamentos, estornos, salários, receitas extras, transferências Pix e aportes/resgates em caixinhas, com filtros por direção, busca por descrição, filtro por conta e paginação.
+   * **Importar Extrato ou Fatura (`statementImport.ts`):** Leitura local de OFX e CSV (`MAX_STATEMENT_FILE_BYTES = 2 MB`, `MAX_STATEMENT_ROWS = 500`), com categoria sugerida, marcação de duplicatas, destino em conta ou cartão, ajuste de saldo opcional e desfazer.
+   * **Relatório do Mês para Impressão:** `PrintableMonthlyReport`, oculto fora da impressão e com valores mascarados no modo privacidade.
    * Classificação por modalidade: Corrente, Poupança, Investimentos ou Carteira.
    * Marcador de rentabilidade automática (Rende 100% CDI vs. Dinheiro Parado sem rendimento).
    * KPIs de liquidez total, volume rendendo juros e rendimento passivo mensal estimado.
@@ -130,6 +132,7 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
    * Botão de execução **"Receber Salário"** com **trava/alerta visual de salário já creditado na competência** (`salariosRecebidosMeses`): credita o valor líquido na conta bancária de escolha e executa automaticamente as transferências para as caixinhas programadas.
    * **Motor Anti-Impulso de "Horas de Vida":** Converte o valor de qualquer compra no tempo líquido exato de trabalho necessário para quitá-la com base no valor-hora oficial da CLT.
    * Histórico de folhas de pagamento com relatórios de evolução salarial.
+   * **Simulador CLT 2026 (13º e Férias):** Estimativa do 13º proporcional aos meses trabalhados e das férias com 1/3, com abono pecuniário sem tributação, lançável como receita prevista com desfazer.
 
 5. **Cartões de Crédito (`tab-cartoes`):**
    * Cadastro e **edição inline (CRUD)** de cartões com dias de fechamento/corte de fatura, dias de vencimento, limite e programa de fidelidade/pontos.
@@ -144,6 +147,8 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
    * **Simulador de Quitação de Dívidas (Avalanche vs. Bola de Neve) com Edição Inline:** Comparação determinística (`simulateDebtPayoff`) entre priorização por maior taxa de juros (*Avalanche*) e menor saldo devedor (*Bola de Neve*), exibindo prazo, juros totais, ordem de quitação e **edição inline de dívidas** com validação defensiva.
    * **Limites por Categoria:** Teto mensal para qualquer categoria de despesa, comparado aos lançamentos do mês, com cadência semanal, quinzenal, mensal ou de fim de semana que divide o limite em metas por ciclo. Os envelopes fixos antigos (supermercado, lazer e combustível) são migrados automaticamente para Alimentação, Lazer e Transporte.
    * **Lançamento Rápido em 1 Toque:** Chips ergonômicos com atalhos de valor e despesas de rotina.
+   * **Ações em Lote:** Quitação em uma conta, recategorização e remoção de vários lançamentos (`payExpensesBatchInList`, `updateExpensesCategoryBatchInList`, `deleteExpensesBatchFromList`), com desfazer atômico.
+   * **Fluxo Futuro (`CashflowForecastCard`):** Projeção dos meses seguintes (`calculateCashflowForecast`) a partir da liquidez atual.
    * **Molde de Despesas Fixas Recorrentes:** Cadastro de despesas molde (aluguel, condomínio, internet, luz) que são replicadas automaticamente a cada nova competência mensal.
    * Listagem de lançamentos com **busca textual, filtros de status/categoria, badges de vencimento (Vencida / Vence em breve / Paga)**, **edição inline (CRUD)** e estorno automático com recomposição do saldo da conta bancária de débito.
 
@@ -174,6 +179,8 @@ A navegação primária organiza o ciclo financeiro do usuário em **6 abas can�
 | `modalImportarHolerite` | **Importador de Folha via OCR/PDF** | Carregamento de PDF ou imagem do contracheque para parsing automatizado das rubricas. |
 | `modalQuitarDespesa` | **Liquidação de Despesa** | Seleção da conta bancária de onde o recurso físico será debitado ao marcar uma conta como paga. |
 | `modalRecoveryKey` | **Recuperação de Acesso** | Desbloqueio do cofre criptográfico utilizando a chave alfanumérica de emergência de 24 caracteres. |
+| `importStatement` | **Importar Extrato / Fatura (OFX ou CSV)** | Leitura local do arquivo, escolha do destino (conta bancária ou cartão), revisão de categoria e de duplicatas, ajuste de saldo opcional e desfazer. |
+| `keyboardShortcuts` | **Atalhos de Teclado** | Guia aberto pela tecla `?` (fora de campos de digitação) com as teclas rápidas do app. |
 
 ---
 
@@ -269,7 +276,7 @@ Nenhuma funcionalidade, tela ou refatoração é considerada concluída (`STATUS
 3. **Aval de Acessibilidade (`@M3UX`):** Verificação de contraste WCAG 2.2 AA, alvos de 48px e vedação completa de saldos no modo privacidade.
 
 ### 6.3. Lei de Verificação Prévia
-Nenhuma conclusão de tarefa pode ser declarada sem evidência de teste executado no terminal. A suíte de testes do projeto (101 testes unitários TS: 57 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath`, além das suítes legado) deve rodar e retornar código 0 antes de qualquer entrega:
+Nenhuma conclusão de tarefa pode ser declarada sem evidência de teste executado no terminal. A suíte de testes do projeto (123 testes unitários TS: 67 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath` + 8 `statementImport` + 4 `diagnostics`, além das suítes legado) deve rodar e retornar código 0 antes de qualquer entrega:
 
 ```powershell
 npm run lint; npm test; node tests/audit.js; node tests/backup_structure.test.js; node tests/financial_math.test.js
@@ -298,8 +305,9 @@ PROJETOS/APPS/APP FINANCEIRO/
 │   ├── index.css                # Tokens M3 Expressive, Apple Fluid Design e Tailwind v4
 │   ├── main.tsx                 # Ponto de entrada React
 │   ├── README.md                # Contrato EGM do pacote src
-│   ├── components/              # Componentes das 6 abas principais + 7ª aba opcional Impostos & RTC, modais (AppModals) e diagnóstico
-│   └── utils/                   # Matemática financeira (financeMath.ts), Cofre AES-256-GCM (cryptoVault.ts), persistência (storage.ts) e 101 testes unitários TS (57 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
+│   ├── components/              # Componentes das 6 abas principais + 7ª aba opcional Impostos & RTC, modais (AppModals, StatementImportModal), diagnóstico, relatório imprimível e primitivas de ui/ (DecimalInput, PageHeader)
+│   └── utils/                   # Matemática financeira (financeMath.ts), Cofre AES-256-GCM (cryptoVault.ts), persistência (storage.ts), leitor de extrato (statementImport.ts), diagnóstico (diagnostics.ts) e 123 testes unitários TS (67 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath + 8 statementImport + 4 diagnostics)
+├── e2e/                         # Suíte Playwright: desktop (1440px) e mobile (320 a 430px)
 ├── scripts/
 │   └── build-standalone.js      # Empacotador do bundle autocontido (dist/standalone.html e app.html)
 ├── public/

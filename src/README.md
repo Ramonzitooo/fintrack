@@ -23,6 +23,10 @@ Primary React 19 + TypeScript application layer orchestrating global financial s
 - `[src/App.tsx:AppModals.onImportJSON]`: Parses imported JSON with `safeJsonParse` and normalizes state with `normalizeState` before updating state.
 - `[src/App.tsx:ExpensesTab.onRequestEditEnvelope]`: Clamps a monthly limit edited in place to `[10, MAX_SAFE_MONEY]`; the "Definir limite" dialog refuses values above `MAX_SAFE_MONEY`.
 - `[src/App.tsx:handleTabKeyDown]`: Enforces cyclic WAI-ARIA `tablist` keyboard navigation (`ArrowRight`, `ArrowLeft`, `Home`, `End`) across `desktopTabRefs` and `mobileTabRefs`.
+- `[src/App.tsx:handleImportStatementBatch]`: Applies `applyImportedStatementBatch`; the undo restores banks, expenses, incomes, ledger and `historicoPatrimonio`. When the batch pushes older entries out of the ledger (`MAX_LEDGER_ITEMS`), the toast says how many left.
+- `[src/App.tsx:handleRefundExpense]`: Appends an `'estorno'` ledger entry only when the expense is linked to an existing account; an unlinked expense moves no balance and the toast says so.
+- `[src/App.tsx:handleBatchPayExpenses]`, `handleBatchDeleteExpenses`, `handleAddExtraIncome`, `handleToggleExtraIncome`, `handleDeleteExtraIncome`: Each undo restores `historicoPatrimonio` together with the slices the action changed; the active month's point is then recomputed by the capture effect.
+- `[src/App.tsx:keyboard shortcut '?']`: Opens the shortcuts guide only when focus is outside `INPUT`, `TEXTAREA`, `SELECT` and editable elements.
 
 ## Side Effects
 - `[src/main.tsx:createRoot]`: Mounts React tree into `document.getElementById('root')!`.
@@ -32,6 +36,8 @@ Primary React 19 + TypeScript application layer orchestrating global financial s
 - `[src/App.tsx:useEffect]`: Schedules a `setTimeout` to clear active toast notifications (`5500ms`, or `9000ms` when the toast offers undo).
 - `[src/App.tsx:handleExportJSON]`, `[src/App.tsx:handleExportCSV]`: Creates Blob URLs via `URL.createObjectURL`, triggers browser file downloads via synthetic `<a>.click()`, and revokes URLs via `URL.revokeObjectURL`.
 - `[src/App.tsx:AppModals.onImportJSON]`: Reads local user files asynchronously via `FileReader.readAsText`.
+- `[src/components/StatementImportModal.tsx:StatementImportModal]`: Reads the chosen statement locally via `File.text()`; nothing leaves the device.
+- `[src/App.tsx:handlePrintMonthlyReport]`: Calls `window.print()`; in privacy mode it does so 700 ms after the toast that says values will be hidden.
 
 ## Verification
 - Run: `npm test`
