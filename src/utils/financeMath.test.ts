@@ -21,9 +21,17 @@ import {
   executeGoalTransfer,
   receiveSalary,
   payExpenseInList,
+  payExpensesBatchInList,
   refundExpenseInList,
   editExpenseAmountInList,
   deleteExpenseFromList,
+  deleteExpensesBatchFromList,
+  updateExpensesCategoryBatchInList,
+  calculateThirteenthSalary2026,
+  calculateVacation2026,
+  buildPatrimonySnapshot,
+  upsertPatrimonySnapshot,
+  hasPatrimonySnapshotChanged,
   syncTemplatesToMonth,
   projectMomentum,
   rubberbandOffset,
@@ -49,8 +57,19 @@ import {
   getCardInvoiceDates,
   payCardInvoice,
   summarizeCardInvoice,
+  BR_DECIMAL_PATTERN,
+  BR_SIGNED_DECIMAL_PATTERN,
+  addExtraIncomeWithBank,
+  toggleExtraIncomeWithBank,
+  deleteExtraIncomeWithBank,
+  updateExpenseInList,
+  deleteInstallmentGroupPending,
+  calculateCashflowForecast,
+  type BankAccount,
   type ExpenseItem,
+  type ExtraIncomeItem,
   type LedgerEntry,
+  type RecurringExpenseTemplate,
 } from './financeMath.ts';
 import {
   MAX_BACKUP_FILE_BYTES,
@@ -1522,7 +1541,7 @@ test('42. calculateMonthPaceProjection projeta o fim do mês com centavos exatos
   assert.equal(result.dailyPace, 200);
   assert.equal(result.projectedVariableRemaining, 3200);
   assert.equal(result.projectedMonthTotal, 6700);
-  assert.equal(result.projectedEndBalance, -1700);
+  assert.equal(result.projectedEndBalance, 1300);
   assert.equal(result.budgetUsagePct, 167.5);
   assert.equal(result.periodEndLabel, '31/12');
   assert.equal(result.status, 'acima_do_orcamento');
@@ -1560,7 +1579,7 @@ test('44. calculateMonthPaceProjection fecha mês passado e não projeta mês fu
   assert.equal(past.daysRemaining, 0);
   assert.equal(past.projectedVariableRemaining, 0);
   assert.equal(past.projectedMonthTotal, 1200);
-  assert.equal(past.projectedEndBalance, 3800);
+  assert.equal(past.projectedEndBalance, 4800);
   assert.equal(past.status, 'dentro_do_orcamento');
 
   const future = calculateMonthPaceProjection({
@@ -1993,4 +2012,521 @@ test('57. summarizeCardInvoice mantém na fatura as compras cujo dia de vencimen
   assert.equal(resumo.due?.total, 300);
   assert.equal(resumo.due?.count, 1);
   assert.equal(resumo.pendingTotal, 550);
+});
+
+test('58. calculateMonthPaceProjection não subtrai spentToDate em duplicidade do saldo bancário atual', () => {
+  const result = calculateMonthPaceProjection({
+    competencia: '2026-12',
+    spentToDate: 1200,
+    pendingTotal: 800,
+    totalBanks: 3800,
+    monthlyBudget: 4000,
+    today: new Date(2026, 11, 31),
+  });
+  assert.equal(result.projectedVariableRemaining, 0);
+  assert.equal(result.projectedMonthTotal, 2000);
+  // totalBanks (3800) já teve spentToDate (1200) debitado; só falta abater pendingTotal (800)
+  assert.equal(result.projectedEndBalance, 3000);
+});
+
+test('59. BR_DECIMAL_PATTERN e BR_SIGNED_DECIMAL_PATTERN validam entradas pt-BR com milhares', () => {
+  const unsignedRe = new RegExp(`^(?:${BR_DECIMAL_PATTERN})$`);
+  const signedRe = new RegExp(`^(?:${BR_SIGNED_DECIMAL_PATTERN})$`);
+
+  assert.equal(unsignedRe.test('1.500,50'), true);
+  assert.equal(unsignedRe.test('1.000.000,25'), true);
+  assert.equal(unsignedRe.test('1500,50'), true);
+  assert.equal(unsignedRe.test('1500.50'), true);
+  assert.equal(unsignedRe.test('42'), true);
+  assert.equal(unsignedRe.test('0,00'), true);
+  assert.equal(unsignedRe.test('-125,30'), false);
+  assert.equal(unsignedRe.test('abc'), false);
+  assert.equal(unsignedRe.test(''), false);
+
+  assert.equal(signedRe.test('-125,30'), true);
+  assert.equal(signedRe.test('-1.500,50'), true);
+  assert.equal(signedRe.test('1.500,50'), true);
+  assert.equal(signedRe.test('R$ 100'), false);
+
+  assert.equal(parseDecimalBR('1.500,50'), 1500.5);
+  assert.equal(parseDecimalBR('0,00'), 0);
+});
+
+test('60. Receitas avulsas creditam, estornam e excluem com simetria bancária exata', () => {
+  const initialBanks: BankAccount[] = [
+    { id: 'b1', nome: 'Nubank', tipo: 'Conta Digital', saldo: 1000, rendeJuros: true, pctCDI: 100 },
+  ];
+
+  // 1. Rejeita valores inválidos ou acima de MAX_SAFE_MONEY
+  const invalidAdd = addExtraIncomeWithBank(initialBanks, [], {
+    id: 'r0',
+    descricao: '   ',
+    valor: 100,
+    categoria: 'Freela',
+    data: '2026-12-10',
+    recebida: true,
+    contaDestinoId: 'b1',
+  });
+  assert.equal(invalidAdd.added, null);
+  assert.equal(invalidAdd.bancos[0].saldo, 1000);
+
+  const overMaxAdd = addExtraIncomeWithBank(initialBanks, [], {
+    id: 'r0b',
+    descricao: 'Bilionário',
+    valor: MAX_SAFE_MONEY + 1,
+    categoria: 'Freela',
+    data: '2026-12-10',
+    recebida: true,
+    contaDestinoId: 'b1',
+  });
+  assert.equal(overMaxAdd.added, null);
+
+  // 2. Adiciona receita já recebida no Nubank e limpa conta órfã se não existir
+  const orphanAdd = addExtraIncomeWithBank(initialBanks, [], {
+    id: 'r1',
+    descricao: 'Freela Design',
+    valor: 250.55,
+    categoria: 'Freela',
+    data: '2026-12-10',
+    recebida: true,
+    contaDestinoId: 'b_inexistente',
+  });
+  assert.equal(orphanAdd.added?.contaDestinoId, null);
+  assert.equal(orphanAdd.bancos[0].saldo, 1000);
+
+  const receivedAdd = addExtraIncomeWithBank(initialBanks, [], {
+    id: 'r2',
+    descricao: 'Consultoria UI',
+    valor: 450.25,
+    categoria: 'Freela',
+    data: '2026-12-10',
+    recebida: true,
+    contaDestinoId: 'b1',
+  });
+  assert.equal(receivedAdd.added?.valor, 450.25);
+  assert.equal(receivedAdd.bancos[0].saldo, 1450.25);
+
+  // 3. Desmarca recebimento -> debita exatamente o valor creditado
+  const toggledOff = toggleExtraIncomeWithBank(receivedAdd.bancos, receivedAdd.receitas, 'r2');
+  assert.equal(toggledOff.target?.recebida, true);
+  assert.equal(toggledOff.receitas[0].recebida, false);
+  assert.equal(toggledOff.bancos[0].saldo, 1000);
+
+  // 4. Remarca recebimento com override de conta -> credita novamente
+  const toggledOn = toggleExtraIncomeWithBank(toggledOff.bancos, toggledOff.receitas, 'r2', 'b1');
+  assert.equal(toggledOn.receitas[0].recebida, true);
+  assert.equal(toggledOn.bancos[0].saldo, 1450.25);
+
+  // 5. Excluir receita já recebida estorna o saldo do banco de destino
+  const deleted = deleteExtraIncomeWithBank(toggledOn.bancos, toggledOn.receitas, 'r2');
+  assert.equal(deleted.receitas.length, 0);
+  assert.equal(deleted.bancos[0].saldo, 1000);
+});
+
+test('61. updateExpenseInList edita campos e reconcilia saldo do banco se a despesa estiver paga', () => {
+  const bancos: BankAccount[] = [
+    { id: 'b1', nome: 'Itaú', tipo: 'Conta Corrente', saldo: 900, rendeJuros: false, pctCDI: 0 },
+  ];
+  const despesas: ExpenseItem[] = [
+    {
+      id: 'd1',
+      moldeId: null,
+      descricao: 'Energia',
+      valor: 100,
+      diaVencimento: 10,
+      paga: true,
+      categoria: 'Utilidades',
+      dataPagamento: '2026-12-10',
+      contaOrigem: 'Itaú',
+      contaOrigemId: 'b1',
+    },
+  ];
+
+  // Aumenta valor de 100 -> 145,50 => banco deve diminuir 45,50 (900 -> 854,50)
+  const res1 = updateExpenseInList(bancos, despesas, 'd1', {
+    descricao: 'Energia Enel',
+    valor: 145.5,
+    diaVencimento: 12,
+    categoria: 'Utilidades',
+    natureza: 'essencial',
+  });
+  assert.equal(res1.updated?.descricao, 'Energia Enel');
+  assert.equal(res1.updated?.valor, 145.5);
+  assert.equal(res1.updated?.diaVencimento, 12);
+  assert.equal(res1.bancos[0].saldo, 854.5);
+
+  // Reduz valor de 145,50 -> 80 => banco recebe 65,50 de volta (854,50 -> 920)
+  const res2 = updateExpenseInList(res1.bancos, res1.despesas, 'd1', { valor: 80 });
+  assert.equal(res2.bancos[0].saldo, 920);
+
+  // Rejeita edição inválida (> MAX_SAFE_MONEY ou descrição vazia)
+  const invalid = updateExpenseInList(res2.bancos, res2.despesas, 'd1', { valor: MAX_SAFE_MONEY + 1 });
+  assert.equal(invalid.updated, null);
+  assert.equal(invalid.bancos[0].saldo, 920);
+});
+
+test('62. deleteInstallmentGroupPending exclui somente parcelas em aberto da competência em diante', () => {
+  const despesasPorMes: Record<string, ExpenseItem[]> = {
+    '2026-11': [
+      {
+        id: 'p1',
+        moldeId: null,
+        descricao: 'Curso (1/3)',
+        valor: 200,
+        diaVencimento: 10,
+        paga: true,
+        categoria: 'Educação',
+        dataPagamento: '2026-11-10',
+        contaOrigem: 'Nu',
+        contaOrigemId: 'b1',
+        parcelaAtual: 1,
+        totalParcelas: 3,
+        grupoParcelamentoId: 'grp_curso',
+      },
+    ],
+    '2026-12': [
+      {
+        id: 'p2',
+        moldeId: null,
+        descricao: 'Curso (2/3)',
+        valor: 200,
+        diaVencimento: 10,
+        paga: false,
+        categoria: 'Educação',
+        dataPagamento: null,
+        contaOrigem: null,
+        contaOrigemId: null,
+        parcelaAtual: 2,
+        totalParcelas: 3,
+        grupoParcelamentoId: 'grp_curso',
+      },
+      {
+        id: 'other',
+        moldeId: null,
+        descricao: 'Internet',
+        valor: 100,
+        diaVencimento: 15,
+        paga: false,
+        categoria: 'Conectividade',
+        dataPagamento: null,
+        contaOrigem: null,
+        contaOrigemId: null,
+      },
+    ],
+    '2027-01': [
+      {
+        id: 'p3',
+        moldeId: null,
+        descricao: 'Curso (3/3)',
+        valor: 200,
+        diaVencimento: 10,
+        paga: false,
+        categoria: 'Educação',
+        dataPagamento: null,
+        contaOrigem: null,
+        contaOrigemId: null,
+        parcelaAtual: 3,
+        totalParcelas: 3,
+        grupoParcelamentoId: 'grp_curso',
+      },
+    ],
+  };
+
+  const res = deleteInstallmentGroupPending(despesasPorMes, 'grp_curso', '2026-12');
+  assert.equal(res.removedCount, 2);
+  assert.equal(res.despesasPorMes['2026-11'].length, 1); // p1 paga preservada
+  assert.equal(res.despesasPorMes['2026-12'].length, 1); // só Internet ficou
+  assert.equal(res.despesasPorMes['2026-12'][0].id, 'other');
+  assert.equal(res.despesasPorMes['2027-01'].length, 0);
+});
+
+test('63. calculateCashflowForecast projeta 6 meses sem duplicar moldes e destaca quitação de parcelas', () => {
+  const templates: RecurringExpenseTemplate[] = [
+    { id: 'm1', descricao: 'Aluguel', valorPadrao: 2000, diaVencimento: 5, categoria: 'Moradia', ativa: true },
+  ];
+  const despesasPorMes: Record<string, ExpenseItem[]> = {
+    '2026-12': [
+      {
+        id: 'd_aluguel',
+        moldeId: 'm1',
+        descricao: 'Aluguel',
+        valor: 2000,
+        diaVencimento: 5,
+        paga: false,
+        categoria: 'Moradia',
+        dataPagamento: null,
+        contaOrigem: null,
+        contaOrigemId: null,
+      },
+      {
+        id: 'd_note_2',
+        moldeId: null,
+        descricao: 'Notebook (2/2)',
+        valor: 500,
+        diaVencimento: 12,
+        paga: false,
+        categoria: 'Educação',
+        dataPagamento: null,
+        contaOrigem: null,
+        contaOrigemId: null,
+        parcelaAtual: 2,
+        totalParcelas: 2,
+        grupoParcelamentoId: 'grp_note',
+      },
+    ],
+  };
+
+  const receitasPorMes: Record<string, ExtraIncomeItem[]> = {
+    '2027-01': [
+      { id: 'rx1', descricao: 'Bonus', valor: 400, categoria: 'Bônus', data: '2027-01-10', recebida: false, contaDestinoId: 'b1' },
+    ],
+  };
+
+  const forecast = calculateCashflowForecast({
+    startCompetencia: '2026-12',
+    monthsCount: 6,
+    initialLiquidity: 1000,
+    monthlySalaryNet: 5000,
+    receitasPorMes,
+    despesasPorMes,
+    recurringTemplates: templates,
+    plannedGoalsContribution: 1000,
+  });
+
+  assert.equal(forecast.length, 6);
+  assert.equal(forecast[0].competencia, '2026-12');
+  assert.equal(forecast[0].mesLabel, 'Dez/26');
+  assert.equal(forecast[0].committedExpenses, 2500);
+  assert.equal(forecast[0].projectedRecurring, 0); // molde já materializado em 2026-12
+  assert.equal(forecast[0].installmentsTotal, 500);
+  assert.deepEqual(forecast[0].endingInstallments, ['Notebook']);
+  assert.equal(forecast[0].netBalance, 1500); // 5000 - 2500 - 1000
+  assert.equal(forecast[0].projectedCumulativeLiquidity, 2500); // 1000 + 1500
+
+  assert.equal(forecast[1].competencia, '2027-01');
+  assert.equal(forecast[1].mesLabel, 'Jan/27');
+  assert.equal(forecast[1].expectedIncome, 5400); // 5000 + 400
+  assert.equal(forecast[1].projectedRecurring, 2000); // molde projetado porque 2027-01 ainda não foi aberta
+  assert.equal(forecast[1].netBalance, 2400); // 5400 - 2000 - 1000
+  assert.equal(forecast[1].projectedCumulativeLiquidity, 4900); // 2500 + 2400
+});
+
+test('64. normalizeState valida jornadaHorasMensais e higieniza contaDestinoId órfão em receitasPorMes', () => {
+  const normalized = normalizeState({
+    bancos: [{ id: 'b1', nome: 'Nu', tipo: 'Conta Digital', saldo: 500, rendeJuros: true, pctCDI: 100 }],
+    receitasPorMes: {
+      '2026-12': [
+        { id: 'r1', descricao: 'Freela', valor: 200, categoria: 'Freela', data: '2026-12-05', recebida: true, contaDestinoId: 'b1' },
+        { id: 'r2', descricao: 'Órfã', valor: 100, categoria: 'Outros', data: '2026-12-06', recebida: false, contaDestinoId: 'b_deleted' },
+      ],
+    },
+    configuracoes: {
+      taxaCdiAnual: 12,
+      swrAnualPct: 4,
+      jurosReaisAnualPct: 5,
+      jornadaHorasMensais: 10, // abaixo de 40 -> clamp/fallback
+    },
+  });
+
+  assert.equal(normalized.configuracoes.jornadaHorasMensais, 40);
+  assert.equal(normalized.receitasPorMes['2026-12'][0].contaDestinoId, 'b1');
+  assert.equal(normalized.receitasPorMes['2026-12'][1].contaDestinoId, null);
+
+  const defaultNorm = normalizeState({});
+  assert.equal(defaultNorm.configuracoes.jornadaHorasMensais, 220);
+});
+
+test('65. ações em lote (quitar, reclassificar, excluir) mantêm centavos exatos, deduplicam e estornam com simetria', () => {
+  const bancos: BankAccount[] = [
+    { id: 'b1', nome: 'Nubank', tipo: 'Conta Digital', saldo: 1000, rendeJuros: true, pctCDI: 100 },
+    { id: 'b2', nome: 'Itaú', tipo: 'Conta Corrente', saldo: 500, rendeJuros: false, pctCDI: 0 },
+  ];
+  const despesas: ExpenseItem[] = [
+    {
+      id: 'd1',
+      moldeId: null,
+      descricao: 'Energia',
+      valor: 195.4,
+      diaVencimento: 15,
+      paga: false,
+      categoria: 'Utilidades',
+      dataPagamento: null,
+      contaOrigem: null,
+      contaOrigemId: null,
+    },
+    {
+      id: 'd2',
+      moldeId: null,
+      descricao: 'Internet',
+      valor: 119.9,
+      diaVencimento: 20,
+      paga: false,
+      categoria: 'Conectividade',
+      dataPagamento: null,
+      contaOrigem: null,
+      contaOrigemId: null,
+    },
+    {
+      id: 'd3',
+      moldeId: null,
+      descricao: 'Mercado Já Pago',
+      valor: 200,
+      diaVencimento: 8,
+      paga: true,
+      categoria: 'Alimentação',
+      dataPagamento: '2026-12-08',
+      contaOrigem: 'Itaú',
+      contaOrigemId: 'b2',
+    },
+  ];
+
+  // Quitação em lote com ID duplicado e uma despesa já paga -> só debita d1 + d2 uma vez
+  const paidRes = payExpensesBatchInList(bancos, despesas, ['d1', 'd1', 'd2', 'd3'], 'b1', '2026-12-13');
+  assert.equal(paidRes.paidItems.length, 2);
+  assert.equal(paidRes.paidTotal, 315.3);
+  assert.equal(paidRes.bancos[0].saldo, 684.7);
+  assert.equal(paidRes.bancos[1].saldo, 500);
+  assert.equal(paidRes.despesas.find((d) => d.id === 'd1')?.paga, true);
+  assert.equal(paidRes.despesas.find((d) => d.id === 'd1')?.contaOrigemId, 'b1');
+  assert.equal(paidRes.despesas.find((d) => d.id === 'd3')?.contaOrigemId, 'b2');
+
+  // Reclassificação em lote atualiza categoria e natureza (50/30/20)
+  const catRes = updateExpensesCategoryBatchInList(paidRes.despesas, ['d1', 'd2', 'd3'], 'Lazer');
+  assert.equal(catRes.updatedCount, 3);
+  assert.equal(catRes.despesas[0].categoria, 'Lazer');
+  assert.equal(catRes.despesas[0].natureza, 'estilo_vida');
+  const noOpCat = updateExpensesCategoryBatchInList(catRes.despesas, ['d1'], 'Lazer');
+  assert.equal(noOpCat.updatedCount, 0);
+
+  // Exclusão em lote estorna apenas itens pagos para suas contas de origem
+  const delRes = deleteExpensesBatchFromList(paidRes.bancos, catRes.despesas, ['d1', 'd3']);
+  assert.equal(delRes.removedItems.length, 2);
+  assert.equal(delRes.refundedTotal, 395.4);
+  assert.equal(delRes.bancos[0].saldo, 880.1); // 684.7 + 195.4
+  assert.equal(delRes.bancos[1].saldo, 700); // 500 + 200
+  assert.deepEqual(delRes.despesas.map((d) => d.id), ['d2']);
+});
+
+test('66. simuladores CLT 2026 (13º Salário e Férias + 1/3 + Abono Pecuniário) calculam parcelas e isenção corretamente', () => {
+  const full13 = calculateThirteenthSalary2026({ grossSalary: 6500, monthsWorked: 12, dependents: 0 });
+  const officialFull = calculateOfficialPayrollTaxes(6500, 0);
+  assert.equal(full13.grossProportional, 6500);
+  assert.equal(full13.firstInstallment, 3250);
+  assert.equal(full13.inss, officialFull.inss);
+  assert.equal(full13.irrf, officialFull.irrf);
+  assert.equal(full13.totalNet, officialFull.estimatedNetSalary);
+  assert.equal(addMoney(full13.firstInstallment, full13.secondInstallment), full13.totalNet);
+
+  const half13 = calculateThirteenthSalary2026({ grossSalary: 6000, monthsWorked: 6, dependents: 1 });
+  assert.equal(half13.grossProportional, 3000);
+  assert.equal(half13.firstInstallment, 1500);
+  assert.equal(half13.monthsWorked, 6);
+
+  const invalid13 = calculateThirteenthSalary2026({ grossSalary: -100, monthsWorked: 99 });
+  assert.equal(invalid13.totalNet, 0);
+  assert.equal(invalid13.monthsWorked, 12);
+
+  // Férias 30 dias sem abono
+  const vac30 = calculateVacation2026({ grossSalary: 6000, vacationDays: 30, sellTenDays: false, dependents: 0 });
+  assert.equal(vac30.vacationDays, 30);
+  assert.equal(vac30.soldDays, 0);
+  assert.equal(vac30.baseVacationGross, 6000);
+  assert.equal(vac30.constitutionalThird, 2000);
+  assert.equal(vac30.taxableGross, 8000);
+  assert.equal(vac30.abonoTotalTaxFree, 0);
+  assert.equal(vac30.totalNet, vac30.vacationNetBeforeAbono);
+
+  // Férias 20 dias + Abono Pecuniário de 10 dias (isento de INSS e IRRF)
+  const vacAbono = calculateVacation2026({ grossSalary: 6000, vacationDays: 30, sellTenDays: true, dependents: 0 });
+  assert.equal(vacAbono.vacationDays, 20);
+  assert.equal(vacAbono.soldDays, 10);
+  assert.equal(vacAbono.baseVacationGross, 4000);
+  assert.equal(vacAbono.abonoPecuniario, 2000);
+  assert.equal(vacAbono.abonoThird, 666.67);
+  assert.equal(vacAbono.abonoTotalTaxFree, 2666.67);
+  assert.equal(vacAbono.totalNet, addMoney(vacAbono.vacationNetBeforeAbono, 2666.67));
+});
+
+test('67. histórico mensal de patrimônio calcula snapshot em centavos, deduplica, ordena e normaliza com retrocompatibilidade', () => {
+  const snap = buildPatrimonySnapshot({
+    competencia: '2026-12',
+    bancos: [
+      { id: 'b1', nome: 'Nubank', tipo: 'Conta Digital', saldo: 3450, rendeJuros: true, pctCDI: 100 },
+      { id: 'b2', nome: 'Itaú', tipo: 'Conta Corrente', saldo: 1280.5, rendeJuros: false, pctCDI: 0 },
+    ],
+    caixinhas: [
+      { id: 'c1', nome: 'Reserva', saldo: 14500, aporteMensal: 500, meta: 18000, tipo: 'emergencia', instituicao: 'Nubank', pctCDI: 100 },
+    ],
+    dividas: [
+      { id: 'dv1', nome: 'Empréstimo', saldoDevedor: 1200.25, taxaJurosMensal: 2, parcelaMinima: 200 },
+    ],
+    despesasMes: [
+      { id: 'e1', moldeId: null, descricao: 'Luz', valor: 195.4, diaVencimento: 15, paga: false, categoria: 'Utilidades', dataPagamento: null, contaOrigem: null },
+      { id: 'e2', moldeId: null, descricao: 'Aluguel', valor: 1850, diaVencimento: 10, paga: true, categoria: 'Moradia', dataPagamento: '2026-12-10', contaOrigem: 'Itaú' },
+    ],
+    updatedAt: '2026-12-13T12:00:00.000Z',
+  });
+
+  assert.equal(snap.totalBancos, 4730.5);
+  assert.equal(snap.totalCaixinhas, 14500);
+  assert.equal(snap.totalDividas, 1200.25);
+  assert.equal(snap.contasPendentes, 195.4);
+  assert.equal(snap.patrimonioLiquido, 17834.85);
+
+  const sameValuesDiffTime = { ...snap, updatedAt: '2026-12-14T12:00:00.000Z' };
+  assert.equal(hasPatrimonySnapshotChanged(snap, sameValuesDiffTime), false);
+  assert.equal(hasPatrimonySnapshotChanged(undefined, snap), true);
+  assert.equal(
+    hasPatrimonySnapshotChanged(snap, { ...snap, totalBancos: 4800, patrimonioLiquido: 17904.35 }),
+    true
+  );
+
+  // Upsert ordena cronologicamente, deduplica competência e respeita limite de 240 meses
+  const older = { ...snap, competencia: '2026-10', patrimonioLiquido: 15000 };
+  const middle = { ...snap, competencia: '2026-11', patrimonioLiquido: 16500 };
+  let hist = upsertPatrimonySnapshot([], snap);
+  hist = upsertPatrimonySnapshot(hist, older);
+  hist = upsertPatrimonySnapshot(hist, middle);
+  hist = upsertPatrimonySnapshot(hist, { ...middle, patrimonioLiquido: 16800 });
+  assert.deepEqual(
+    hist.map((h) => [h.competencia, h.patrimonioLiquido]),
+    [
+      ['2026-10', 15000],
+      ['2026-11', 16800],
+      ['2026-12', 17834.85],
+    ]
+  );
+
+  const huge = Array.from({ length: 245 }, (_, idx) => {
+    const y = 2005 + Math.floor(idx / 12);
+    const m = String((idx % 12) + 1).padStart(2, '0');
+    return { ...snap, competencia: `${y}-${m}` };
+  });
+  const capped = upsertPatrimonySnapshot(huge, { ...snap, competencia: '2030-01' });
+  assert.equal(capped.length, 240);
+  assert.equal(capped[capped.length - 1].competencia, '2030-01');
+
+  // normalizeState higieniza entradas inválidas/extremas e suporta backups legados sem historicoPatrimonio
+  const legacyNorm = normalizeState({ bancos: [] });
+  assert.deepEqual(legacyNorm.historicoPatrimonio, []);
+
+  const dirtyNorm = normalizeState({
+    historicoPatrimonio: [
+      { competencia: 'invalido', totalBancos: 100, totalCaixinhas: 0, totalDividas: 0, contasPendentes: 0, patrimonioLiquido: 100, updatedAt: '' },
+      { competencia: '2026-12', totalBancos: 1e308, totalCaixinhas: -50, totalDividas: 10, contasPendentes: 5, patrimonioLiquido: 1e308, updatedAt: '2026-12-13\u202E' },
+      { competencia: '2026-11', totalBancos: 500, totalCaixinhas: 1000, totalDividas: 100, contasPendentes: 50, patrimonioLiquido: 1350, updatedAt: '2026-11-30' },
+    ],
+  });
+  assert.equal(dirtyNorm.historicoPatrimonio.length, 2);
+  assert.equal(dirtyNorm.historicoPatrimonio[0].competencia, '2026-11');
+  assert.equal(dirtyNorm.historicoPatrimonio[1].competencia, '2026-12');
+  assert.equal(dirtyNorm.historicoPatrimonio[1].totalBancos, MAX_SAFE_MONEY);
+  assert.equal(dirtyNorm.historicoPatrimonio[1].totalCaixinhas, 0);
+  assert.equal(dirtyNorm.historicoPatrimonio[1].updatedAt.includes('\u202E'), false);
+
+  // Demo state continua idempotente sob normalizeState e inclui 3 meses de histórico
+  const demo = createDemoSampleState('2026-12');
+  assert.equal(demo.historicoPatrimonio.length, 3);
+  assert.equal(demo.historicoPatrimonio[2].competencia, '2026-12');
+  assert.deepEqual(normalizeState(demo), demo);
 });
