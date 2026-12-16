@@ -120,14 +120,15 @@ export function estimateLocalStorageQuota(
   const safeQuota =
     Number.isFinite(quotaBytes) && quotaBytes > 0 ? quotaBytes : DEFAULT_QUOTA_BYTES;
 
+  // Sem armazenamento acessível não há medida: isso não é "estável"
   if (!storage) {
     return {
       usedBytes: 0,
       fintrackBytes: 0,
       quotaBytes: safeQuota,
       usagePct: 0,
-      level: 'ok',
-      unavailable: false,
+      level: 'critico',
+      unavailable: true,
     };
   }
 

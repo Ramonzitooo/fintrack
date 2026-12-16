@@ -2582,10 +2582,12 @@ export default function App() {
     const parts: string[] = [];
     if (res.expensesAddedCount > 0) parts.push(`${res.expensesAddedCount} despesa(s)`);
     if (res.incomesAddedCount > 0) parts.push(`${res.incomesAddedCount} receita(s)`);
-    // O extrato guarda as 500 mais recentes: um lote grande pode deixar para trás o histórico antigo
+    // O extrato guarda as 500 mais recentes: um lote grande pode deixar para trás o histórico antigo.
+    // Só a importação em conta grava no extrato; a de fatura de cartão não grava.
+    const lancamentosNoExtrato = payload.targetType === 'bank' ? totalAdded : 0;
     const evictedLedgerCount = Math.max(
       0,
-      (state.movimentacoes || []).length + res.movimentacoes.length - MAX_LEDGER_ITEMS
+      (state.movimentacoes || []).length + lancamentosNoExtrato - MAX_LEDGER_ITEMS
     );
     const avisoExtrato =
       evictedLedgerCount > 0

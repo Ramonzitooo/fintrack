@@ -30,14 +30,10 @@ test('resolveCompetenceDateKey alinha datas à competência ativa com clamp de f
 
 test('estimateLocalStorageQuota mede uso em bytes UTF-16 e classifica níveis com segurança', () => {
   const emptyQuota = estimateLocalStorageQuota(null);
-  assert.deepEqual(emptyQuota, {
-    usedBytes: 0,
-    fintrackBytes: 0,
-    quotaBytes: 5 * 1024 * 1024,
-    usagePct: 0,
-    level: 'ok',
-    unavailable: false,
-  });
+  assert.equal(emptyQuota.quotaBytes, 5 * 1024 * 1024);
+  // Sem armazenamento acessível não existe medida
+  assert.equal(emptyQuota.unavailable, true);
+  assert.equal(emptyQuota.level, 'critico');
 
   // Falha de leitura não é "armazenamento saudável": o painel precisa dizer que não mediu
   const throwingStorage = {

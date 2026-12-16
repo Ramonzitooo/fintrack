@@ -264,6 +264,46 @@ test('REV-08: importação que lota o extrato avisa quantas movimentações anti
   expect((await readStoredState(page)).movimentacoes).toHaveLength(500);
 });
 
+test('REV-11: importar pouco num extrato pela metade não acusa movimentações perdidas; o número é exato', async ({
+  page,
+}) => {
+  const fixture = createDemoSampleState();
+  const comp = fixture.competenciaAtual;
+  const base = fixture.movimentacoes[0];
+  fixture.movimentacoes = Array.from({ length: 450 }, (_, i) => ({
+    ...base,
+    id: `mov_base_${i}`,
+    descricao: `Antiga ${i + 1}`,
+  }));
+  await seedDesktop(page, fixture);
+  await expect
+    .poll(async () => ((await readStoredState(page))?.movimentacoes ?? []).length)
+    .toBe(450);
+
+  const importar = async (linhas: string[]) => {
+    const dialog = await abrirImportador(page);
+    await dialog
+      .getByLabel('Selecionar arquivo OFX ou CSV de extrato ou fatura', { exact: true })
+      .setInputFiles({ name: 'lote.csv', mimeType: 'text/csv', buffer: Buffer.from(csvDe(linhas)) });
+    await dialog.getByRole('button', { name: /^Importar Selecionados/ }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Importação concluída' })).toBeVisible();
+    return page.getByRole('status').filter({ hasText: 'Importação concluída' });
+  };
+
+  const avisoPequeno = await importar([`${comp}-08;Padaria;-12,00`]);
+  await expect(avisoPequeno).toContainText('Importação concluída: 1 despesa(s)');
+  await expect(avisoPequeno).not.toContainText('movimentações antigas');
+
+  const avisoGrande = await importar(
+    Array.from(
+      { length: 100 },
+      (_, i) => `${comp}-09;Feira ${i + 1};-${(i + 1).toFixed(2).replace('.', ',')}`
+    )
+  );
+  await expect(avisoGrande).toContainText('51 movimentações antigas saíram do extrato');
+  expect((await readStoredState(page)).movimentacoes).toHaveLength(500);
+});
+
 test('REV-09: desfazer depois de trocar de mês restaura também o ponto do patrimônio daquele mês', async ({
   page,
 }) => {

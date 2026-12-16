@@ -904,7 +904,8 @@ const BACKUP_SHA256_MISMATCH_ERROR =
 
 let memoryLastBackupAt: string | null = null;
 
-function getFunctionalLocalStorage(): Storage | null {
+/** Acesso ao localStorage que não lança quando o navegador bloqueia o armazenamento. */
+export function getFunctionalLocalStorage(): Storage | null {
   try {
     const ls = globalThis.localStorage;
     if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') {

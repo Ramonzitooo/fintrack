@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, fmtBRL } from '../utils/storage';
+import { AppState, fmtBRL, getFunctionalLocalStorage } from '../utils/storage';
 import {
   annualToMonthlyRate,
   calculateBudget503020,
@@ -121,9 +121,8 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({
     state.configuracoes.jurosReaisAnualPct
   );
 
-  const storageStats = estimateLocalStorageQuota(
-    typeof window !== 'undefined' ? window.localStorage : null
-  );
+  // Ler a propriedade localStorage também pode lançar quando o navegador bloqueia o armazenamento
+  const storageStats = estimateLocalStorageQuota(getFunctionalLocalStorage());
   const integrity = auditFinancialIntegrity(state, {
     vaultActive,
     daysSinceBackup,
