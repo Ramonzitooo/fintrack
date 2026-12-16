@@ -94,7 +94,38 @@ body.privacy-mode .privacy-val:focus-within {
   filter: blur(0);
 }
 
+@page {
+  size: A4 portrait;
+  margin: 14mm;
+}
+
 @media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+  }
+  .fintrack-app-shell {
+    padding-left: 0 !important;
+    min-height: auto !important;
+    background: #ffffff !important;
+  }
+  header,
+  main,
+  [data-testid="mobile-primary-nav"],
+  #fintrack-new-expense-fab,
+  [role="dialog"],
+  [role="status"],
+  .no-print {
+    display: none !important;
+  }
+  .print-report-root {
+    display: block !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   body.privacy-mode .privacy-val {
     visibility: hidden !important;
   }

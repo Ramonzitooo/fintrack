@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { fmtBRL, formatMonthYear } from '../utils/storage';
 import { fromCents, toCents } from '../utils/financeMath';
+import { DecimalInput } from './ui/DecimalInput';
+import { PageHeader } from './ui/PageHeader';
 import {
   calculateRegimeRegularRtc,
   calculateSimplesNacionalRtc,
@@ -64,12 +66,6 @@ const fmtPct = (value: number, decimals = 2): string =>
     maximumFractionDigits: decimals,
   })}%`;
 
-const parseNumericInput = (raw: string): number => {
-  const cleaned = raw.trim().replace(',', '.');
-  const n = Number(cleaned);
-  return Number.isFinite(n) && n >= 0 ? n : 0;
-};
-
 function formatDocumentId(raw: string): string {
   const digits = raw.replace(/\D/g, '');
   if (digits.length === 14) {
@@ -94,17 +90,17 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
   const subTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // --- Sub-aba 1: Regime Regular (CBS / IBS / IS) ---
-  const [regValorOperacao, setRegValorOperacao] = useState<string>('10000');
+  const [regValorOperacao, setRegValorOperacao] = useState<number>(10000);
   const [regAno, setRegAno] = useState<number>(2026);
   const [regPresetId, setRegPresetId] = useState<RtcReductionPresetId>('padrao');
-  const [regCreditos, setRegCreditos] = useState<string>('0');
-  const [regAliquotaIS, setRegAliquotaIS] = useState<string>('0');
+  const [regCreditos, setRegCreditos] = useState<number>(0);
+  const [regAliquotaIS, setRegAliquotaIS] = useState<number>(0);
 
   // --- Sub-aba 2: Simples Nacional (RTC + Fator R) ---
-  const [simpFaturamento, setSimpFaturamento] = useState<string>('15000');
-  const [simpRbt12, setSimpRbt12] = useState<string>('180000');
+  const [simpFaturamento, setSimpFaturamento] = useState<number>(15000);
+  const [simpRbt12, setSimpRbt12] = useState<number>(180000);
   const [simpAnexo, setSimpAnexo] = useState<SimplesAnexo>('V');
-  const [simpFolha12m, setSimpFolha12m] = useState<string>('54000');
+  const [simpFolha12m, setSimpFolha12m] = useState<number>(54000);
   const [simpAno, setSimpAno] = useState<number>(2026);
   const [simpModoRtc, setSimpModoRtc] = useState<SimplesRtcModo>('das');
 
@@ -156,11 +152,11 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
   const regResult = useMemo(
     () =>
       calculateRegimeRegularRtc({
-        valorOperacao: parseNumericInput(regValorOperacao),
+        valorOperacao: Math.max(0, regValorOperacao || 0),
         ano: regAno,
         reducaoPct: regPreset.reducaoPct,
-        creditosInsumos: parseNumericInput(regCreditos),
-        aliquotaIS: parseNumericInput(regAliquotaIS),
+        creditosInsumos: Math.max(0, regCreditos || 0),
+        aliquotaIS: Math.max(0, regAliquotaIS || 0),
       }),
     [regValorOperacao, regAno, regPreset.reducaoPct, regCreditos, regAliquotaIS]
   );
@@ -192,10 +188,10 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
   const simpResult = useMemo(
     () =>
       calculateSimplesNacionalRtc({
-        faturamentoMes: parseNumericInput(simpFaturamento),
-        rbt12: parseNumericInput(simpRbt12),
+        faturamentoMes: Math.max(0, simpFaturamento || 0),
+        rbt12: Math.max(0, simpRbt12 || 0),
         anexo: simpAnexo,
-        folha12m: parseNumericInput(simpFolha12m),
+        folha12m: Math.max(0, simpFolha12m || 0),
         ano: simpAno,
         modoRecolhimentoRtc: simpModoRtc,
       }),
@@ -335,14 +331,10 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
             <div className="w-11 h-11 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Scale className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                Impostos & Reforma Tributária (RTC)
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-                Simulador determinístico 100% offline para CBS, IBS, Imposto Seletivo (2026–2033), Simples Nacional com Fator R e leitura local de XML NFS-e / DANFSe.
-              </p>
-            </div>
+            <PageHeader
+              title="Impostos & Reforma Tributária (RTC)"
+              subtitle="Simulador determinístico 100% offline para CBS, IBS, Imposto Seletivo (2026–2033), Simples Nacional com Fator R e leitura local de XML NFS-e / DANFSe."
+            />
           </div>
           <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
@@ -420,16 +412,15 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                 >
                   Valor da Operação (R$)
                 </label>
-                <input
+                <DecimalInput
                   id="rtc-reg-valor"
-                  type="text"
-                  inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
-                  title="Informe o valor da operação, ex.: 1500,00"
-                  min="0"
                   value={regValorOperacao}
-                  onChange={(e) => setRegValorOperacao(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
+                  onValueChange={setRegValorOperacao}
+                  emptyAsZero
+                  privacy
+                  title="Informe o valor da operação, ex.: 1500,00"
+                  placeholder="0,00"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
                 />
               </div>
 
@@ -491,16 +482,15 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   >
                     Créditos de Insumos (R$)
                   </label>
-                  <input
+                  <DecimalInput
                     id="rtc-reg-creditos"
-                    type="text"
-                    inputMode="decimal"
-                    pattern="[0-9]+([.,][0-9]+)?"
-                    title="Informe os créditos, ex.: 500,00"
-                    min="0"
                     value={regCreditos}
-                    onChange={(e) => setRegCreditos(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
+                    onValueChange={setRegCreditos}
+                    emptyAsZero
+                    privacy
+                    title="Informe os créditos, ex.: 500,00"
+                    placeholder="0,00"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -511,17 +501,15 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   >
                     Imposto Seletivo — IS (%)
                   </label>
-                  <input
+                  <DecimalInput
                     id="rtc-reg-is"
-                    type="text"
-                    inputMode="decimal"
-                    pattern="[0-9]+([.,][0-9]+)?"
-                    title="Informe a alíquota, ex.: 4,5"
-                    min="0"
-                    max="100"
                     value={regAliquotaIS}
-                    onChange={(e) => setRegAliquotaIS(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white"
+                    onValueChange={setRegAliquotaIS}
+                    max={100}
+                    emptyAsZero
+                    title="Informe a alíquota, ex.: 4,5"
+                    placeholder="0"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -685,16 +673,15 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   >
                     Faturamento do Mês (R$)
                   </label>
-                  <input
+                  <DecimalInput
                     id="rtc-simp-fat"
-                    type="text"
-                    inputMode="decimal"
-                    pattern="[0-9]+([.,][0-9]+)?"
-                    title="Informe o faturamento, ex.: 25000,00"
-                    min="0"
                     value={simpFaturamento}
-                    onChange={(e) => setSimpFaturamento(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
+                    onValueChange={setSimpFaturamento}
+                    emptyAsZero
+                    privacy
+                    title="Informe o faturamento, ex.: 25000,00"
+                    placeholder="0,00"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -705,16 +692,15 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                   >
                     RBT12 — Receita 12 meses (R$)
                   </label>
-                  <input
+                  <DecimalInput
                     id="rtc-simp-rbt12"
-                    type="text"
-                    inputMode="decimal"
-                    pattern="[0-9]+([.,][0-9]+)?"
-                    title="Informe o RBT12, ex.: 180000,00"
-                    min="0"
                     value={simpRbt12}
-                    onChange={(e) => setSimpRbt12(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
+                    onValueChange={setSimpRbt12}
+                    emptyAsZero
+                    privacy
+                    title="Informe o RBT12, ex.: 180000,00"
+                    placeholder="0,00"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -755,16 +741,15 @@ export const TaxRtcTab: React.FC<TaxRtcTabProps> = ({ competenciaAtual, onLaunch
                     Fator R: {fmtPct(simpResult.fatorRPct, 2)}
                   </span>
                 </div>
-                <input
+                <DecimalInput
                   id="rtc-simp-folha"
-                  type="text"
-                  inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
-                  title="Informe a folha dos últimos 12 meses, ex.: 45000,00"
-                  min="0"
                   value={simpFolha12m}
-                  onChange={(e) => setSimpFolha12m(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm tabular-nums text-slate-900 dark:text-white privacy-val"
+                  onValueChange={setSimpFolha12m}
+                  emptyAsZero
+                  privacy
+                  title="Informe a folha dos últimos 12 meses, ex.: 45000,00"
+                  placeholder="0,00"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
                 />
                 {simpResult.migradoPorFatorR && (
                   <div

@@ -1,11 +1,8 @@
 import React, { useState } from 'react';
-import {
-  AppState,
-  fmtBRL,
-  formatMonthYear,
-  getLocalDateKey,
-} from '../utils/storage';
+import { AppState, fmtBRL, formatMonthYear, getLocalDateKey } from '../utils/storage';
 import { MonthlyComparisonCard } from './MonthlyComparisonCard';
+import { DecimalInput } from './ui/DecimalInput';
+import { PageHeader } from './ui/PageHeader';
 import {
   addMoney,
   annualToMonthlyRate,
@@ -20,7 +17,6 @@ import {
   evaluatePocketPurchase,
   ExpenseItem,
   type MonthPaceStatus,
-  parseDecimalBR,
   parseQuickExpenseCommand,
   subMoney,
   summarizeCardInvoice,
@@ -53,6 +49,7 @@ import {
 
 interface OverviewTabProps {
   state: AppState;
+  privacyMode?: boolean;
   daysUntilNextPayday: number;
   nextPaydayFormatted: string;
   onNavigate: (tab: string) => void;
@@ -66,6 +63,9 @@ interface OverviewTabProps {
     paga: boolean;
     bankId?: string | null;
   }) => void;
+  onPayExpenseFromOverview?: (expenseId: string) => void;
+  onSelectCategoryFromOverview?: (categoria: ExpenseItem['categoria']) => void;
+  onOpenNewExpenseWithAmount?: (amount: number) => void;
 }
 
 const DONUT_PALETTE = [
@@ -112,6 +112,7 @@ function formatLedgerShortDate(iso: string): string {
 
 export const OverviewTab: React.FC<OverviewTabProps> = ({
   state,
+  privacyMode = false,
   daysUntilNextPayday,
   nextPaydayFormatted,
   onNavigate,
@@ -119,13 +120,16 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onOpenAporteModal,
   onLoadDemoData,
   onQuickPocketExpense,
+  onPayExpenseFromOverview,
+  onSelectCategoryFromOverview,
+  onOpenNewExpenseWithAmount,
 }) => {
   const [quickExpenseText, setQuickExpenseText] = useState('');
   const [quickExpenseFeedback, setQuickExpenseFeedback] = useState<{
     type: 'ok' | 'error';
     message: string;
   } | null>(null);
-  const [pocketBuyInput, setPocketBuyInput] = useState('');
+  const [pocketBuyAmount, setPocketBuyAmount] = useState(0);
 
   const comp = state.competenciaAtual;
   const despesasMes = state.despesasPorMes[comp] || [];
@@ -365,10 +369,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
   // Assistente de Bolso (1-Toque + Posso Comprar + Últimas Movimentações)
   const defaultPocketBank = state.bancos[0] || null;
-  const valorHoraLiquido = rendaTotalMes > 0 ? rendaTotalMes / 220 : 0;
-  const parsedPocketBuy = parseDecimalBR(pocketBuyInput);
-  const pocketBuyAmount =
-    Number.isFinite(parsedPocketBuy) && parsedPocketBuy > 0 ? parsedPocketBuy : 0;
+  const jornadaHoras = Math.max(
+    40,
+    Math.min(360, Number(state.configuracoes.jornadaHorasMensais) || 220)
+  );
+  const valorHoraLiquido = rendaTotalMes > 0 ? rendaTotalMes / jornadaHoras : 0;
   const purchaseVerdict = evaluatePocketPurchase({
     amount: pocketBuyAmount,
     saldoLivre,
@@ -522,7 +527,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   ? 'Programe o pagamento para não perder o prazo.'
                   : 'Acompanhe os vencimentos e mantenha o caixa reservado.'}
               </p>
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 {upcomingPreviewItems.map((item) => {
                   const status = classifyExpenseDueStatus(item, comp);
                   const statusLabel =
@@ -531,16 +536,39 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       : status === 'vence_breve'
                       ? 'Vence em breve'
                       : `Dia ${item.diaVencimento}`;
-                  return (
+                  const badgeTone =
+                    status === 'vencida'
+                      ? 'bg-rose-100/80 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                      : status === 'vence_breve'
+                      ? 'bg-amber-100/80 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                      : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300';
+                  return onPayExpenseFromOverview ? (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onPayExpenseFromOverview(item.id)}
+                      aria-label={
+                        privacyMode
+                          ? `Pagar ${item.descricao} (valor oculto)`
+                          : `Pagar ${item.descricao} (${fmtBRL(item.valor)})`
+                      }
+                      className={`inline-flex min-h-[48px] sm:min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors hover:opacity-90 cursor-pointer ${badgeTone}`}
+                    >
+                      <span>
+                        {item.descricao} · {statusLabel}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums privacy-val font-semibold">
+                        {fmtBRL(item.valor)}
+                      </span>
+                      <span className="ml-1 rounded-md bg-white/80 dark:bg-slate-900/60 px-2 py-0.5 text-[11px] font-bold">
+                        Pagar
+                      </span>
+                    </button>
+                  ) : (
                     <span
                       key={item.id}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
-                        status === 'vencida'
-                          ? 'bg-rose-100/80 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-                          : status === 'vence_breve'
-                          ? 'bg-amber-100/80 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                          : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                      }`}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${badgeTone}`}
                     >
                       <span>
                         {item.descricao} · {statusLabel}
@@ -576,24 +604,18 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   return (
     <div className="space-y-6 xl:grid xl:grid-cols-12 xl:gap-6 xl:space-y-0 xl:[&>*]:col-span-12">
       {/* Cabeçalho Semântico do Hoje */}
-      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white xl:text-3xl">
-            Hoje
-          </h1>
-          <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            Saldo disponível, compromissos e objetivos reunidos em{' '}
-            <strong className="text-slate-800 dark:text-slate-200">{formatMonthYear(comp)}</strong>.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        className="xl:[order:-3]"
+        title="Hoje"
+        subtitle={`Saldo disponível, compromissos e objetivos reunidos em ${formatMonthYear(comp)}.`}
+      />
 
       {/* BLOCO PRINCIPAL: DISPONÍVEL APÓS CONTAS PENDENTES */}
       <section
         aria-labelledby="available-balance-heading"
         data-testid="desktop-balance-hero"
         className={`flex flex-col justify-center rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-800/60 dark:bg-emerald-950/25 sm:p-6 xl:p-7 ${
-          !showOnboardingChecklist && !hasCriticalDueExpenses ? 'xl:col-span-7!' : ''
+          !showOnboardingChecklist ? 'xl:col-span-7! xl:[order:-2]' : ''
         }`}
       >
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
@@ -771,7 +793,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         aria-labelledby="safe-daily-heading"
         data-testid="desktop-daily-support"
         className={`rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white ${
-          !showOnboardingChecklist && !hasCriticalDueExpenses ? 'xl:col-span-5!' : ''
+          !showOnboardingChecklist ? 'xl:col-span-5! xl:[order:-1]' : ''
         }`}
       >
         <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center xl:h-full xl:flex-col xl:items-start">
@@ -895,8 +917,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       </span>
                     </>
                   )}
-                  . Estimativa com base nos gastos pagos até hoje, nas contas pendentes e no
-                  ritmo diário; não inclui novas receitas.
+                  . Estimativa a partir do saldo bancário atual menos contas pendentes e gasto variável projetado pelo ritmo diário; não inclui novas receitas.
                 </p>
               )}
             </div>
@@ -1019,7 +1040,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </div>
       </section>
 
-      <MonthlyComparisonCard state={state} onNavigate={onNavigate} />
+      <MonthlyComparisonCard
+        state={state}
+        privacyMode={privacyMode}
+        onNavigate={onNavigate}
+      />
 
       {/* ZONA 1.5: ASSISTENTE DE BOLSO (BOLSO RÁPIDO 1-TOQUE & POSSO COMPRAR ISSO HOJE?) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 xl:col-span-7!">
@@ -1183,17 +1208,15 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               >
                 Valor da compra desejada (R$)
               </label>
-              <input
+              <DecimalInput
                 id="pocket-buy-amount"
-                type="text"
-                inputMode="decimal"
-                pattern="[0-9]+([.,][0-9]+)?"
+                value={pocketBuyAmount}
+                onValueChange={setPocketBuyAmount}
+                emptyAsZero
+                privacy
                 title="Informe o valor da compra, ex.: 150,00"
-                min="0"
-                value={pocketBuyInput}
-                onChange={(e) => setPocketBuyInput(e.target.value)}
                 placeholder="Ex: 150,00"
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-sm text-slate-900 dark:text-white"
               />
             </div>
 
@@ -1245,6 +1268,25 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           >
             {purchaseVerdict.recomendacao}
           </p>
+
+          {pocketBuyAmount > 0 && onOpenNewExpenseWithAmount && (
+            <button
+              type="button"
+              onClick={() => onOpenNewExpenseWithAmount(pocketBuyAmount)}
+              aria-label={
+                privacyMode
+                  ? 'Registrar esta compra (valor oculto)'
+                  : `Registrar esta compra (${fmtBRL(pocketBuyAmount)})`
+              }
+              className="w-full min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg border border-emerald-600/40 bg-emerald-50 hover:bg-emerald-100 dark:border-emerald-700/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 text-xs font-semibold text-emerald-800 dark:text-emerald-300 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Receipt className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                Registrar esta compra (
+                <span className="font-mono tabular-nums privacy-val">{fmtBRL(pocketBuyAmount)}</span>)
+              </span>
+            </button>
+          )}
         </section>
       </div>
 
@@ -1611,10 +1653,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               className="lg:col-span-7 grid grid-cols-1 content-center gap-x-5 xl:grid-cols-2"
             >
               {donutSegments.map((seg) => (
-                <div
+                <button
+                  type="button"
                   key={seg.categoria}
                   data-testid="category-item"
-                  className="border-b border-slate-100 dark:border-slate-800 py-3 space-y-2"
+                  onClick={() => onSelectCategoryFromOverview?.(seg.categoria as ExpenseItem['categoria'])}
+                  aria-label={
+                    privacyMode
+                      ? `Ver despesas da categoria ${seg.categoria} (valor oculto)`
+                      : `Ver despesas da categoria ${seg.categoria} (${fmtBRL(seg.valor)})`
+                  }
+                  className="w-full min-h-[48px] sm:min-h-[44px] text-left border-b border-slate-100 dark:border-slate-800 py-2.5 px-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors space-y-1.5 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
@@ -1651,7 +1700,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       }}
                     />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -1995,9 +2044,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       {saldoSemRendimento > 300 && (
         <div className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h3 className="text-xs font-bold text-amber-900 dark:text-amber-300">
+            <h2 className="text-xs font-bold text-amber-900 dark:text-amber-300">
               Seu dinheiro pode render mais
-            </h3>
+            </h2>
             <p className="text-xs text-amber-800 dark:text-amber-200/80 leading-relaxed">
               Há{' '}
               <strong className="font-mono tabular-nums privacy-val">

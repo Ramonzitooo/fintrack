@@ -1,19 +1,25 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppState, fmtBRL, formatDayMonthFromIso } from '../utils/storage';
 import {
   CreditCard,
   annualToMonthlyRate,
   calculateCreditCardGraceDays,
   calculateOfficialPayrollTaxes,
+  calculateThirteenthSalary2026,
+  calculateVacation2026,
   fromCents,
+  MAX_SAFE_MONEY,
   parseDecimalBR,
   simulateCashVsInstallments,
   summarizeCardInvoice,
   toCents,
   type CardInvoiceSummary,
 } from '../utils/financeMath';
+import { DecimalInput } from './ui/DecimalInput';
+import { PageHeader } from './ui/PageHeader';
 import {
   AlertTriangle,
+  Calendar,
   Plus,
   Trash2,
   Calculator,
@@ -26,6 +32,7 @@ import {
 
 interface PayrollTabProps {
   state: AppState;
+  onUpdateJornadaHoras?: (hours: number) => void;
   onAddProvento: (nome: string, valor: number) => void;
   onUpdateProvento: (id: string, field: 'nome' | 'valor', val: string | number) => void;
   onRemoveProvento: (id: string) => void;
@@ -37,10 +44,16 @@ interface PayrollTabProps {
   onSavePayrollToHistory: () => void;
   onLoadHistoryPayroll: (id: string) => void;
   onDeleteHistoryPayroll: (id: string) => void;
+  onLaunchPayrollExtraIncome?: (payload: {
+    descricao: string;
+    valor: number;
+    categoria: string;
+  }) => void;
 }
 
 export const PayrollTab: React.FC<PayrollTabProps> = ({
   state,
+  onUpdateJornadaHoras,
   onAddProvento,
   onUpdateProvento,
   onRemoveProvento,
@@ -52,9 +65,13 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
   onSavePayrollToHistory,
   onLoadHistoryPayroll,
   onDeleteHistoryPayroll,
+  onLaunchPayrollExtraIncome,
 }) => {
   const [antiImpulsoPreco, setAntiImpulsoPreco] = useState<number>(350);
-  const [antiImpulsoJornada, setAntiImpulsoJornada] = useState<number>(220);
+  const [localJornada, setLocalJornada] = useState<number>(
+    state.configuracoes.jornadaHorasMensais || 220
+  );
+  const antiImpulsoJornada = state.configuracoes.jornadaHorasMensais || localJornada;
   const [dependents, setDependents] = useState<number>(0);
   const [historyFilter, setHistoryFilter] = useState<'6' | '12' | 'todos'>('6');
 
@@ -62,6 +79,32 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
   const descontosTotal = state.salario.descontosTotal || 0;
   const liquido = state.salario.liquido || 0;
   const salarioJaCreditado = (state.salariosRecebidosMeses || []).includes(state.competenciaAtual);
+
+  // Simulador CLT 2026 (13º Salário & Férias)
+  const [cltSimMode, setCltSimMode] = useState<'decimo_terceiro' | 'ferias'>('decimo_terceiro');
+  const [cltBaseBruto, setCltBaseBruto] = useState<number>(bruto);
+  const [cltBaseCustom, setCltBaseCustom] = useState<boolean>(false);
+  const [cltMonthsWorked, setCltMonthsWorked] = useState<number>(12);
+  const [cltVacationDays, setCltVacationDays] = useState<number>(30);
+  const [cltSellTenDays, setCltSellTenDays] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!cltBaseCustom) {
+      setCltBaseBruto(bruto);
+    }
+  }, [bruto, cltBaseCustom]);
+
+  const sim13 = calculateThirteenthSalary2026({
+    grossSalary: cltBaseBruto,
+    monthsWorked: cltMonthsWorked,
+    dependents,
+  });
+  const simVac = calculateVacation2026({
+    grossSalary: cltBaseBruto,
+    vacationDays: cltVacationDays,
+    sellTenDays: cltSellTenDays,
+    dependents,
+  });
 
   // Cálculo Oficial INSS + IRRF Progressivo
   const officialTaxes = calculateOfficialPayrollTaxes(bruto, dependents);
@@ -102,42 +145,39 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
   return (
     <div className="space-y-6">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
+        <PageHeader
+          title="Contracheque & Folha de Pagamento"
+          subtitle="Adicione seus proventos e descontos ou calcule o INSS e IRRF progressivo oficial automaticamente com 1 clique."
+          actions={
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white">
-                Contracheque & Folha de Pagamento
-              </h1>
-              {salarioJaCreditado && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Salário já creditado nesta competência</span>
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={onSavePayrollToHistory}
+                className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Salvar Mês no Histórico</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenReceiveSalaryModal}
+                className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Distribuir Salário na Conta</span>
+              </button>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Adicione seus proventos e descontos ou calcule o INSS e IRRF progressivo oficial automaticamente com 1 clique.
-            </p>
+          }
+        />
+
+        {salarioJaCreditado && (
+          <div className="-mt-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Salário já creditado nesta competência</span>
+            </span>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={onSavePayrollToHistory}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Salvar Mês no Histórico</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenReceiveSalaryModal}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Wallet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Distribuir Salário na Conta</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* ASSISTENTE AUTOMÁTICO DE INSS & IRRF OFICIAL (NOVIDADE PARA LEIGOS) */}
         <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -161,10 +201,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9]{1,2}"
-                title="Número de dependentes, entre 0 e 10"
-                max={10}
+                title="Número de dependentes, entre 0 e 20"
                 value={dependents}
-                onChange={(e) => setDependents(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                onChange={(e) => setDependents(Math.min(20, Math.max(0, parseInt(e.target.value, 10) || 0)))}
                 className="w-16 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-mono tabular-nums text-center text-xs"
               />
             </label>
@@ -183,9 +222,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
           {/* Coluna Ganhos */}
           <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+              <h2 className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
                 Ganhos & Proventos (+)
-              </h3>
+              </h2>
               <button
                 type="button"
                 onClick={() => onAddProvento('Hora Extra / Bônus', 0)}
@@ -210,9 +249,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
 
             {state.salario.proventos.length === 0 ? (
               <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center space-y-2.5">
-                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
                   Nenhum provento cadastrado nesta folha
-                </h4>
+                </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   Adicione seu salário base, bônus ou horas extras para apurar sua renda líquida e liberar o cálculo da Diária Segura.
                 </p>
@@ -236,15 +275,14 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                       aria-label="Descrição do ganho"
                       className="flex-1 min-w-0 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      pattern="[0-9]+([.,][0-9]+)?"
-                      title="Informe o valor com vírgula ou ponto, ex.: 5500,00"
+                    <DecimalInput
                       value={p.valor}
-                      onChange={(e) => onUpdateProvento(p.id, 'valor', parseDecimalBR(e.target.value) || 0)}
-                      aria-label={`Valor de ${p.nome}`}
-                      className="w-28 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-right text-slate-900 dark:text-white privacy-val"
+                      onValueChange={(val) => onUpdateProvento(p.id, 'valor', val)}
+                      emptyAsZero
+                      privacy
+                      title="Informe o valor com vírgula ou ponto, ex.: 5500,00"
+                      ariaLabel={`Valor de ${p.nome}`}
+                      className="w-28 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-right text-slate-900 dark:text-white"
                     />
                     <button
                       type="button"
@@ -270,9 +308,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
           {/* Coluna Descontos */}
           <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-rose-600 dark:text-rose-400">
+              <h2 className="text-sm font-bold text-rose-600 dark:text-rose-400">
                 Descontos em Folha (-)
-              </h3>
+              </h2>
               <button
                 type="button"
                 onClick={() => onAddDesconto('Novo Desconto', 0)}
@@ -297,9 +335,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
 
             {state.salario.descontos.length === 0 ? (
               <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center space-y-2.5">
-                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
                   Nenhum desconto lançado nesta folha
-                </h4>
+                </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   Lance INSS, IRRF, plano de saúde ou previdência para refletir com exatidão o valor líquido que cai na sua conta.
                 </p>
@@ -333,15 +371,14 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                       aria-label="Descrição do desconto"
                       className="flex-1 min-w-0 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      pattern="[0-9]+([.,][0-9]+)?"
-                      title="Informe o valor com vírgula ou ponto, ex.: 5500,00"
+                    <DecimalInput
                       value={d.valor}
-                      onChange={(e) => onUpdateDesconto(d.id, 'valor', parseDecimalBR(e.target.value) || 0)}
-                      aria-label={`Valor de ${d.nome}`}
-                      className="w-28 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-right text-slate-900 dark:text-white privacy-val"
+                      onValueChange={(val) => onUpdateDesconto(d.id, 'valor', val)}
+                      emptyAsZero
+                      privacy
+                      title="Informe o valor com vírgula ou ponto, ex.: 5500,00"
+                      ariaLabel={`Valor de ${d.nome}`}
+                      className="w-28 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-right text-slate-900 dark:text-white"
                     />
                     <button
                       type="button"
@@ -392,9 +429,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
       {/* CALCULADORA ANTI-IMPULSO (HORAS DE VIDA) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
             Calculadora Anti-Impulso: Quantas Horas de Vida Custa?
-          </h3>
+          </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Converte qualquer compra desejada em horas reais de trabalho líquido para evitar compras por impulso.
           </p>
@@ -405,15 +442,14 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
             <label htmlFor="anti-impulso-preco" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
               Preço do Produto / Desejo (R$)
             </label>
-            <input
+            <DecimalInput
               id="anti-impulso-preco"
-              type="text"
-              inputMode="decimal"
-              pattern="[0-9]+([.,][0-9]+)?"
-              title="Informe o preço do item, ex.: 1200,00"
               value={antiImpulsoPreco}
-              onChange={(e) => setAntiImpulsoPreco(Math.max(0, parseDecimalBR(e.target.value) || 0))}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+              onValueChange={setAntiImpulsoPreco}
+              emptyAsZero
+              privacy
+              title="Informe o preço do item, ex.: 1200,00"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 dark:text-white"
             />
           </div>
           <div>
@@ -423,9 +459,16 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
             <select
               id="anti-impulso-jornada"
               value={antiImpulsoJornada}
-              onChange={(e) => setAntiImpulsoJornada(parseInt(e.target.value, 10) || 220)}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 dark:text-white"
+              onChange={(e) => {
+                const next = parseInt(e.target.value, 10) || 220;
+                setLocalJornada(next);
+                onUpdateJornadaHoras?.(next);
+              }}
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 dark:text-white"
             >
+              {![220, 200, 180, 150].includes(antiImpulsoJornada) && (
+                <option value={antiImpulsoJornada}>{antiImpulsoJornada} horas personalizadas</option>
+              )}
               <option value={220}>220 horas (44h semanais CLT com DSR)</option>
               <option value={200}>200 horas (40h semanais seg-sex)</option>
               <option value={180}>180 horas (Escala 12x36)</option>
@@ -456,13 +499,332 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
         </div>
       </div>
 
+      {/* SIMULADOR CLT 2026: 13º SALÁRIO & FÉRIAS */}
+      <section
+        aria-labelledby="clt-benefits-heading"
+        data-testid="clt-benefits-simulator"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+              <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Planejamento CLT 2026 (Lei 15.270/2025)</span>
+            </div>
+            <h2
+              id="clt-benefits-heading"
+              className="text-base font-bold text-slate-900 dark:text-white mt-0.5"
+            >
+              Simulador CLT 2026: 13º Salário &amp; Férias
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Estima parcelas líquidas pelas tabelas oficiais de INSS e IRRF 2026 ({dependents}{' '}
+              {dependents === 1 ? 'dependente considerado' : 'dependentes considerados'}) e lança como receita prevista no mês.
+            </p>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Tipo de simulação CLT"
+            className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0 w-fit"
+          >
+            <button
+              type="button"
+              aria-pressed={cltSimMode === 'decimo_terceiro'}
+              onClick={() => setCltSimMode('decimo_terceiro')}
+              className={`min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                cltSimMode === 'decimo_terceiro'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              13º Salário
+            </button>
+            <button
+              type="button"
+              aria-pressed={cltSimMode === 'ferias'}
+              onClick={() => setCltSimMode('ferias')}
+              className={`min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                cltSimMode === 'ferias'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Férias + 1/3
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          <div>
+            <label
+              htmlFor="clt-sim-bruto"
+              className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+            >
+              Salário Bruto Base (R$)
+            </label>
+            <DecimalInput
+              id="clt-sim-bruto"
+              value={cltBaseBruto}
+              onValueChange={(val) => {
+                setCltBaseBruto(val);
+                setCltBaseCustom(Math.abs(val - bruto) >= 0.01);
+              }}
+              emptyAsZero
+              privacy
+              title="Informe o salário bruto base, ex.: 6500,00"
+              placeholder="0,00"
+              className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-sm text-slate-900 dark:text-white"
+            />
+            {cltBaseCustom && Math.abs(cltBaseBruto - bruto) >= 0.01 && bruto > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCltBaseBruto(bruto);
+                  setCltBaseCustom(false);
+                }}
+                className="mt-1.5 min-h-[48px] sm:min-h-[44px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Usar salário bruto atual (<span className="font-mono tabular-nums privacy-val">{fmtBRL(bruto)}</span>)
+              </button>
+            )}
+          </div>
+
+          {cltSimMode === 'decimo_terceiro' ? (
+            <div>
+              <label
+                htmlFor="clt-13-months"
+                className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+              >
+                Meses trabalhados no ano (avos)
+              </label>
+              <select
+                id="clt-13-months"
+                value={cltMonthsWorked}
+                onChange={(e) => setCltMonthsWorked(parseInt(e.target.value, 10) || 12)}
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-sm text-slate-900 dark:text-white"
+              >
+                {Array.from({ length: 12 }, (_, idx) => 12 - idx).map((months) => (
+                  <option key={months} value={months}>
+                    {months}/12 avos{months === 12 ? ' (Ano completo)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div>
+                <label
+                  htmlFor="clt-vac-days"
+                  className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1"
+                >
+                  Dias de descanso gozados
+                </label>
+                <select
+                  id="clt-vac-days"
+                  value={cltVacationDays}
+                  onChange={(e) => setCltVacationDays(parseInt(e.target.value, 10) || 30)}
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-sm text-slate-900 dark:text-white"
+                >
+                  <option value={30} disabled={cltSellTenDays}>
+                    30 dias corridos
+                  </option>
+                  <option value={20}>20 dias corridos</option>
+                  <option value={15}>15 dias corridos</option>
+                  <option value={10}>10 dias corridos</option>
+                </select>
+              </div>
+              <label
+                htmlFor="clt-vac-abono"
+                className="min-h-[48px] sm:min-h-[44px] inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                <input
+                  id="clt-vac-abono"
+                  type="checkbox"
+                  checked={cltSellTenDays}
+                  onChange={(e) => {
+                    const nextSell = e.target.checked;
+                    setCltSellTenDays(nextSell);
+                    if (nextSell && cltVacationDays > 20) {
+                      setCltVacationDays(20);
+                    }
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span>Vender 10 dias (Abono Pecuniário isento de INSS e IRRF)</span>
+              </label>
+            </div>
+          )}
+        </div>
+
+        {cltSimMode === 'decimo_terceiro' ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-400 block">
+                  1ª Parcela (sem descontos)
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-bold text-slate-900 dark:text-white privacy-val">
+                  {fmtBRL(sim13.firstInstallment)}
+                </strong>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Até 30 de novembro
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-400 block">
+                  2ª Parcela (líquida)
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-bold text-slate-900 dark:text-white privacy-val">
+                  {fmtBRL(sim13.secondInstallment)}
+                </strong>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Até 20 de dezembro
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/30 p-3.5">
+                <span className="text-xs font-medium text-rose-800 dark:text-rose-300 block">
+                  INSS + IRRF (2026)
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-bold text-rose-700 dark:text-rose-300 privacy-val">
+                  -{fmtBRL(sim13.inss + sim13.irrf)}
+                </strong>
+                <span className="text-[11px] text-rose-700/90 dark:text-rose-300/90 font-mono tabular-nums privacy-val">
+                  INSS {fmtBRL(sim13.inss)} · IRRF {fmtBRL(sim13.irrf)}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5">
+                <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 block">
+                  Total Líquido Estimado ({sim13.monthsWorked}/12)
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-extrabold text-emerald-800 dark:text-emerald-300 privacy-val">
+                  {fmtBRL(sim13.totalNet)}
+                </strong>
+                <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono tabular-nums privacy-val">
+                  Bruto: {fmtBRL(sim13.grossProportional)}
+                </span>
+              </div>
+            </div>
+
+            {onLaunchPayrollExtraIncome && (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={sim13.firstInstallment <= 0}
+                  onClick={() =>
+                    onLaunchPayrollExtraIncome({
+                      descricao: '13º Salário — 1ª Parcela (Estimativa)',
+                      valor: sim13.firstInstallment,
+                      categoria: 'Bônus / Comissão',
+                    })
+                  }
+                  className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  Lançar 1ª parcela como receita
+                </button>
+                <button
+                  type="button"
+                  disabled={sim13.secondInstallment <= 0}
+                  onClick={() =>
+                    onLaunchPayrollExtraIncome({
+                      descricao: '13º Salário — 2ª Parcela (Estimativa)',
+                      valor: sim13.secondInstallment,
+                      categoria: 'Bônus / Comissão',
+                    })
+                  }
+                  className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  Lançar 2ª parcela como receita
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-400 block">
+                  Férias + 1/3 Bruto ({simVac.vacationDays}d)
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-bold text-slate-900 dark:text-white privacy-val">
+                  {fmtBRL(simVac.taxableGross)}
+                </strong>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums privacy-val">
+                  Base {fmtBRL(simVac.baseVacationGross)} + 1/3 {fmtBRL(simVac.constitutionalThird)}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/30 p-3.5">
+                <span className="text-xs font-medium text-rose-800 dark:text-rose-300 block">
+                  Descontos (INSS + IRRF)
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-bold text-rose-700 dark:text-rose-300 privacy-val">
+                  -{fmtBRL(simVac.inss + simVac.irrf)}
+                </strong>
+                <span className="text-[11px] text-rose-700/90 dark:text-rose-300/90 font-mono tabular-nums privacy-val">
+                  INSS {fmtBRL(simVac.inss)} · IRRF {fmtBRL(simVac.irrf)}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/60 dark:bg-sky-950/30 p-3.5">
+                <span className="text-xs font-medium text-sky-800 dark:text-sky-300 block">
+                  Abono Pecuniário Isento ({simVac.soldDays}d)
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-bold text-sky-800 dark:text-sky-300 privacy-val">
+                  {fmtBRL(simVac.abonoTotalTaxFree)}
+                </strong>
+                <span className="text-[11px] text-sky-800/80 dark:text-sky-300/80">
+                  {simVac.soldDays > 0 ? 'Abono + 1/3 sem tributação' : 'Marque para vender 10 dias'}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5">
+                <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 block">
+                  Total Líquido de Férias
+                </span>
+                <strong className="mt-1 block font-mono tabular-nums text-lg font-extrabold text-emerald-800 dark:text-emerald-300 privacy-val">
+                  {fmtBRL(simVac.totalNet)}
+                </strong>
+                <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                  Recebimento previsto no mês
+                </span>
+              </div>
+            </div>
+
+            {onLaunchPayrollExtraIncome && (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={simVac.totalNet <= 0}
+                  onClick={() =>
+                    onLaunchPayrollExtraIncome({
+                      descricao: cltSellTenDays
+                        ? 'Férias + 1/3 + Abono Pecuniário (Estimativa)'
+                        : 'Férias + 1/3 Constitucional (Estimativa)',
+                      valor: simVac.totalNet,
+                      categoria: 'Bônus / Comissão',
+                    })
+                  }
+                  className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  Lançar Férias como receita prevista
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* LEVANTAMENTO ANUAL / HISTÓRICO DE CONTRACHEQUES */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Levantamento Acumulado de Folhas Salvas
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Soma de horas extras, PLR e impostos retidos nos meses registrados.
             </p>
@@ -506,9 +868,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
               <Save className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1 max-w-md">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
                 Nenhuma folha salva no histórico ainda
-              </h4>
+              </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 Salve sua folha mensal para acompanhar a evolução de bônus, horas extras, impostos retidos e renda líquida ao longo dos meses.
               </p>
@@ -599,9 +961,17 @@ export const CardsTab: React.FC<CardsTabProps> = ({
   const [simDesconto, setSimDesconto] = useState<number>(5);
   const [simParcelas, setSimParcelas] = useState<number>(10);
   const [simTaxaCdi, setSimTaxaCdi] = useState<number>(defaultMonthlyNetRate);
+  const [simTaxaCustom, setSimTaxaCustom] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!simTaxaCustom) {
+      setSimTaxaCdi(defaultMonthlyNetRate);
+    }
+  }, [defaultMonthlyNetRate, simTaxaCustom]);
 
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editCardName, setEditCardName] = useState('');
+  const [editCardLimitNum, setEditCardLimitNum] = useState<number>(5000);
   const [editCardLimit, setEditCardLimit] = useState('');
   const [editCardCutoff, setEditCardCutoff] = useState('');
   const [editCardDue, setEditCardDue] = useState('');
@@ -611,7 +981,9 @@ export const CardsTab: React.FC<CardsTabProps> = ({
   const startEditCard = (card: CreditCard) => {
     setEditingCardId(card.id);
     setEditCardName(card.nome);
-    setEditCardLimit(String(card.limiteTotal ?? 5000));
+    const limitVal = Number(card.limiteTotal ?? 5000) || 0;
+    setEditCardLimitNum(limitVal);
+    setEditCardLimit(String(limitVal));
     setEditCardCutoff(String(card.diaCorte));
     setEditCardDue(String(card.diaVencimento));
     setEditCardBenefit(card.beneficio);
@@ -630,9 +1002,9 @@ export const CardsTab: React.FC<CardsTabProps> = ({
       );
       return;
     }
-    if (!Number.isFinite(limiteTotal) || limiteTotal <= 0) {
+    if (!Number.isFinite(limiteTotal) || limiteTotal <= 0 || limiteTotal > MAX_SAFE_MONEY) {
       setEditCardError(
-        'Não foi possível salvar o cartão. O limite total informado é inválido ou menor ou igual a zero. Informe um limite positivo em reais.'
+        'Não foi possível salvar o cartão. O limite total deve ser um valor positivo dentro do limite permitido.'
       );
       return;
     }
@@ -677,6 +1049,9 @@ export const CardsTab: React.FC<CardsTabProps> = ({
   const totalFaturas = fromCents(
     faturasPorCartao.reduce((total, fatura) => total + toCents(fatura.exibida), 0)
   );
+  const totalFaturasFechadasAPagar = fromCents(
+    faturasPorCartao.reduce((total, fatura) => total + toCents(fatura.invoice.due?.total || 0), 0)
+  );
   const totalLimiteDisponivel = fromCents(
     faturasPorCartao.reduce(
       (total, fatura, idx) =>
@@ -692,47 +1067,55 @@ export const CardsTab: React.FC<CardsTabProps> = ({
 
   return (
     <div className="space-y-6 xl:space-y-8">
-      <section aria-labelledby="cards-heading" className="space-y-5">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h1 id="cards-heading" className="text-2xl xl:text-[28px] font-bold tracking-tight text-slate-900 dark:text-white">
-              Cartões
-            </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Acompanhe faturas, limites e prazos de pagamento.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenNewCard}
-            className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="xl:hidden">Adicionar cartão</span>
-            <span className="hidden xl:inline">Novo cartão</span>
-          </button>
-        </div>
+      <section aria-label="Cartões de crédito" className="space-y-5">
+        <PageHeader
+          title="Cartões"
+          subtitle="Acompanhe faturas, limites e prazos de pagamento."
+          actions={
+            <button
+              type="button"
+              onClick={onOpenNewCard}
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="xl:hidden">Adicionar cartão</span>
+              <span className="hidden xl:inline">Novo cartão</span>
+            </button>
+          }
+        />
 
         {state.cartoes.length > 0 && (
           <div
             data-testid="cards-summary"
-            className="hidden xl:grid xl:grid-cols-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+            className="grid grid-cols-2 xl:grid-cols-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
           >
-            <div className="px-5 py-4 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-800">
+            <div className="px-4 py-4 sm:px-5 border-b border-r xl:border-b-0 border-slate-200 dark:border-slate-800">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Faturas abertas</p>
-              <p className="mt-1 text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white privacy-val">
+              <p className="mt-1 text-lg sm:text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white privacy-val">
                 {fmtBRL(totalFaturas)}
               </p>
             </div>
-            <div className="px-5 py-4 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-800">
+            <div className="px-4 py-4 sm:px-5 border-b xl:border-b-0 xl:border-r border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Faturas a pagar</p>
+              <p
+                className={`mt-1 text-lg sm:text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight privacy-val ${
+                  totalFaturasFechadasAPagar > 0
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-slate-900 dark:text-white'
+                }`}
+              >
+                {fmtBRL(totalFaturasFechadasAPagar)}
+              </p>
+            </div>
+            <div className="px-4 py-4 sm:px-5 border-r border-slate-200 dark:border-slate-800">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Limite disponível</p>
-              <p className="mt-1 text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400 privacy-val">
+              <p className="mt-1 text-lg sm:text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400 privacy-val">
                 {fmtBRL(totalLimiteDisponivel)}
               </p>
             </div>
-            <div className="px-5 py-4">
+            <div className="px-4 py-4 sm:px-5">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Maior prazo</p>
-              <p className="mt-1 text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white">
+              <p className="mt-1 text-lg sm:text-xl xl:text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white">
                 {maiorPrazo} <span className="text-sm font-sans font-semibold">dias</span>
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Para compras feitas hoje</p>
@@ -848,7 +1231,7 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                             setEditCardName(e.target.value);
                             if (editCardError) setEditCardError(null);
                           }}
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                          className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                         />
                       </div>
 
@@ -859,19 +1242,18 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                         >
                           Limite Total (R$)
                         </label>
-                        <input
+                        <DecimalInput
                           id={`edit-card-limit-${card.id}`}
-                          type="text"
-                          inputMode="decimal"
-                          pattern="[0-9]+([.,][0-9]+)?"
-                          title="Informe o limite total, ex.: 8000,00"
-                          min="0"
-                          value={editCardLimit}
-                          onChange={(e) => {
-                            setEditCardLimit(e.target.value);
+                          value={editCardLimitNum}
+                          onValueChange={setEditCardLimitNum}
+                          onTextChange={(raw) => {
+                            setEditCardLimit(raw);
                             if (editCardError) setEditCardError(null);
                           }}
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+                          emptyAsZero
+                          privacy
+                          title="Informe o limite total, ex.: 8000,00"
+                          className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                         />
                       </div>
 
@@ -886,11 +1268,11 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                           id={`edit-card-benefit-${card.id}`}
                           value={editCardBenefit}
                           onChange={(e) => setEditCardBenefit(e.target.value as CreditCard['beneficio'])}
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                          className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
                         >
                           <option value="Cashback">Cashback</option>
                           <option value="Milhas">Milhas</option>
-                          <option value="SemAnuidade">SemAnuidade</option>
+                          <option value="SemAnuidade">Sem Anuidade</option>
                         </select>
                       </div>
 
@@ -907,14 +1289,12 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                           inputMode="numeric"
                           pattern="[0-9]{1,2}"
                           title="Dia do mês do corte, entre 1 e 31"
-                          min="1"
-                          max="31"
                           value={editCardCutoff}
                           onChange={(e) => {
                             setEditCardCutoff(e.target.value);
                             if (editCardError) setEditCardError(null);
                           }}
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
+                          className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
                         />
                       </div>
 
@@ -931,14 +1311,12 @@ export const CardsTab: React.FC<CardsTabProps> = ({
                           inputMode="numeric"
                           pattern="[0-9]{1,2}"
                           title="Dia do mês do vencimento, entre 1 e 31"
-                          min="1"
-                          max="31"
                           value={editCardDue}
                           onChange={(e) => {
                             setEditCardDue(e.target.value);
                             if (editCardError) setEditCardError(null);
                           }}
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
+                          className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
                         />
                       </div>
                     </div>
@@ -1149,16 +1527,14 @@ export const CardsTab: React.FC<CardsTabProps> = ({
             <label htmlFor="sim-valor" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5">
               Valor da compra (R$)
             </label>
-            <input
+            <DecimalInput
               id="sim-valor"
-              type="text"
-              inputMode="decimal"
-              pattern="[0-9]+([.,][0-9]+)?"
-              title="Informe o valor da compra, ex.: 2000,00"
-              min="0"
               value={simValor}
-              onChange={(e) => setSimValor(Math.max(0, parseDecimalBR(e.target.value) || 0))}
-              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white privacy-val"
+              onValueChange={setSimValor}
+              emptyAsZero
+              privacy
+              title="Informe o valor da compra, ex.: 2000,00"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
             />
           </div>
 
@@ -1166,16 +1542,14 @@ export const CardsTab: React.FC<CardsTabProps> = ({
             <label htmlFor="sim-desconto" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5">
               Desconto à vista (%)
             </label>
-            <input
+            <DecimalInput
               id="sim-desconto"
-              type="text"
-              inputMode="decimal"
-              pattern="[0-9]+([.,][0-9]+)?"
-              title="Informe o desconto à vista, ex.: 20"
-              min="0"
               value={simDesconto}
-              onChange={(e) => setSimDesconto(Math.max(0, parseDecimalBR(e.target.value) || 0))}
-              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
+              onValueChange={setSimDesconto}
+              max={99}
+              emptyAsZero
+              title="Informe o desconto à vista, ex.: 20"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
             />
           </div>
 
@@ -1201,17 +1575,35 @@ export const CardsTab: React.FC<CardsTabProps> = ({
             <label htmlFor="sim-taxa-cdi" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5">
               Rendimento líquido do CDI (% ao mês)
             </label>
-            <input
+            <DecimalInput
               id="sim-taxa-cdi"
-              type="text"
-              inputMode="decimal"
-              pattern="[0-9]+([.,][0-9]+)?"
-              title="Informe o rendimento líquido do CDI, ex.: 0,95"
-              min="0"
               value={simTaxaCdi}
-              onChange={(e) => setSimTaxaCdi(Math.max(0, parseDecimalBR(e.target.value) || 0))}
-              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
+              onValueChange={(val) => {
+                setSimTaxaCdi(val);
+                setSimTaxaCustom(Math.abs(val - defaultMonthlyNetRate) >= 0.005);
+              }}
+              max={100}
+              emptyAsZero
+              title="Informe o rendimento líquido do CDI, ex.: 0,95"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
             />
+            {simTaxaCustom && Math.abs(simTaxaCdi - defaultMonthlyNetRate) >= 0.005 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSimTaxaCdi(defaultMonthlyNetRate);
+                  setSimTaxaCustom(false);
+                }}
+                className="mt-1.5 min-h-[44px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Usar CDI atual (
+                {defaultMonthlyNetRate.toLocaleString('pt-BR', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+                %)
+              </button>
+            )}
           </div>
         </div>
 

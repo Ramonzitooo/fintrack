@@ -25,16 +25,21 @@ import {
   verifyAndImportBackupJson,
 } from './utils/storage';
 import {
+  addExtraIncomeWithBank,
   addMoney,
   appendLedgerEntry,
   applyExpensePaymentToAccount,
   BankAccount,
+  buildPatrimonySnapshot,
   CardInvoiceSummary,
   Caixinha,
   CardPurchaseInput,
   CreditCard,
   DebtItem,
   deleteExpenseFromList,
+  deleteExpensesBatchFromList,
+  deleteExtraIncomeWithBank,
+  deleteInstallmentGroupPending,
   editExpenseAmountInList,
   executeGoalTransfer,
   ExpenseItem,
@@ -43,9 +48,14 @@ import {
   generateInstallmentExpenses,
   getCardInvoiceDates,
   getNextPaydayInfo,
+  hasPatrimonySnapshotChanged,
+  LedgerEntry,
+  matchesExpenseOriginBank,
+  MAX_LEDGER_ITEMS,
   MAX_SAFE_MONEY,
   payCardInvoice,
   payExpenseInList,
+  payExpensesBatchInList,
   receiveSalary,
   refundExpenseInList,
   refundExpensePaymentToAccount,
@@ -53,7 +63,12 @@ import {
   sumMoney,
   syncTemplatesToMonth,
   toCents,
+  toggleExtraIncomeWithBank,
+  updateExpenseInList,
+  updateExpensesCategoryBatchInList,
+  upsertPatrimonySnapshot,
 } from './utils/financeMath';
+import { resolveCompetenceDateKey } from './utils/diagnostics';
 import {
   createVaultSession,
   decryptVaultPayload,
@@ -75,6 +90,11 @@ import type {
 import { ActiveModalType, AppModals, QuickEditConfig } from './components/AppModals';
 import { MobilePrimaryNav } from './components/MobilePrimaryNav';
 import { MoreTab } from './components/MoreTab';
+import { PrintableMonthlyReport } from './components/PrintableMonthlyReport';
+import {
+  applyImportedStatementBatch,
+  type ImportedTransactionDraft,
+} from './utils/statementImport';
 import {
   DEFAULT_TAB_BY_DESTINATION,
   getMobileDestination,
@@ -132,6 +152,10 @@ import {
   CreditCard as CreditCardIcon,
   ReceiptText,
   MonitorSmartphone,
+  ChevronLeft,
+  ChevronRight,
+  Keyboard,
+  Printer,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -190,6 +214,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [quickEditConfig, setQuickEditConfig] = useState<QuickEditConfig | null>(null);
   const [expenseFormCard, setExpenseFormCard] = useState<{ cardId: string; token: number } | null>(null);
+  const [expensePrefillAmount, setExpensePrefillAmount] = useState<number | null>(null);
   const [payInvoiceTarget, setPayInvoiceTarget] = useState<{
     card: CreditCard;
     due: NonNullable<CardInvoiceSummary['due']>;
@@ -422,6 +447,58 @@ export default function App() {
     }
   }, [state, isVaultLocked, vaultActive, showToast]);
 
+  // Automatic capture of active competence patrimony snapshot (keeps historical series fresh without manual friction)
+  const activeMonthExpenses = state.despesasPorMes[state.competenciaAtual];
+  useEffect(() => {
+    if (isVaultLocked) return;
+    const comp = state.competenciaAtual;
+    const despesasMes = activeMonthExpenses || [];
+    const hasData =
+      state.bancos.length > 0 ||
+      state.caixinhas.length > 0 ||
+      (state.dividas || []).length > 0 ||
+      despesasMes.length > 0;
+    if (!hasData) return;
+
+    const nextSnap = buildPatrimonySnapshot({
+      competencia: comp,
+      bancos: state.bancos,
+      caixinhas: state.caixinhas,
+      dividas: state.dividas || [],
+      despesasMes,
+    });
+    const existing = (state.historicoPatrimonio || []).find((s) => s.competencia === comp);
+    if (!hasPatrimonySnapshotChanged(existing, nextSnap)) return;
+
+    setState((prev) => {
+      const prevComp = prev.competenciaAtual;
+      const prevDespesas = prev.despesasPorMes[prevComp] || [];
+      const computed = buildPatrimonySnapshot({
+        competencia: prevComp,
+        bancos: prev.bancos,
+        caixinhas: prev.caixinhas,
+        dividas: prev.dividas || [],
+        despesasMes: prevDespesas,
+      });
+      const prevExisting = (prev.historicoPatrimonio || []).find(
+        (s) => s.competencia === prevComp
+      );
+      if (!hasPatrimonySnapshotChanged(prevExisting, computed)) return prev;
+      return {
+        ...prev,
+        historicoPatrimonio: upsertPatrimonySnapshot(prev.historicoPatrimonio, computed),
+      };
+    });
+  }, [
+    isVaultLocked,
+    state.competenciaAtual,
+    state.bancos,
+    state.caixinhas,
+    state.dividas,
+    activeMonthExpenses,
+    state.historicoPatrimonio,
+  ]);
+
   // Cross-tab synchronization
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -553,14 +630,21 @@ export default function App() {
         if (e.key === 'Escape') {
           setActiveModal(null);
           setQuickEditConfig(null);
+        } else if (activeModal === 'keyboardShortcuts' && e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          setActiveModal(null);
         }
         return;
       }
-      const tag = (document.activeElement as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl?.isContentEditable) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      if (e.key.toLowerCase() === 'p') {
+      if (e.key === '?') {
+        e.preventDefault();
+        setActiveModal('keyboardShortcuts');
+      } else if (e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setPrivacyMode((prev) => !prev);
       } else if (e.key.toLowerCase() === 'n') {
@@ -619,12 +703,34 @@ export default function App() {
       : null;
 
   // Handlers
+  const handleChangeMonth = (delta: number) => {
+    const [yStr, mStr] = state.competenciaAtual.split('-');
+    let y = parseInt(yStr, 10);
+    let m = parseInt(mStr, 10) + delta;
+    while (m > 12) {
+      m -= 12;
+      y += 1;
+    }
+    while (m < 1) {
+      m += 12;
+      y -= 1;
+    }
+    const nextComp = `${y}-${String(m).padStart(2, '0')}`;
+    setState((prev) => ({ ...prev, competenciaAtual: nextComp }));
+  };
+
+  const handleGoToCurrentMonth = () => {
+    setState((prev) => ({ ...prev, competenciaAtual: getLocalMonthKey() }));
+  };
+
   const handleSaveBank = (nome: string, tipo: any, saldo: number, rendeJuros: boolean, pctCDI: number) => {
+    const safeSaldo = Math.max(-MAX_SAFE_MONEY, Math.min(MAX_SAFE_MONEY, Number(saldo) || 0));
+    const safePctCdi = Math.max(0, Math.min(1000, Number(pctCDI) || 0));
     setState((prev) => ({
       ...prev,
       bancos: [
         ...prev.bancos,
-        { id: genId('b'), nome, tipo, saldo, rendeJuros, pctCDI: Math.max(0, pctCDI) },
+        { id: genId('b'), nome, tipo, saldo: safeSaldo, rendeJuros, pctCDI: safePctCdi },
       ],
     }));
     showToast(`Conta "${nome}" adicionada com sucesso.`);
@@ -731,9 +837,9 @@ export default function App() {
           id: genId('cx'),
           nome,
           tipo,
-          saldo: Math.max(0, saldo),
-          aporteMensal: Math.max(0, aporteMensal),
-          meta: Math.max(0, meta),
+          saldo: Math.min(MAX_SAFE_MONEY, Math.max(0, Number(saldo) || 0)),
+          aporteMensal: Math.min(MAX_SAFE_MONEY, Math.max(0, Number(aporteMensal) || 0)),
+          meta: Math.min(MAX_SAFE_MONEY, Math.max(0, Number(meta) || 0)),
           instituicao,
           pctCDI: 100,
         },
@@ -743,8 +849,8 @@ export default function App() {
   };
 
   const handleSaveFireGoal = (nome: string, saldo: number, aporteMensal: number, instituicao: string) => {
-    const safeSaldo = Math.max(0, saldo);
-    const safeAporte = Math.max(0, aporteMensal);
+    const safeSaldo = Math.min(MAX_SAFE_MONEY, Math.max(0, Number(saldo) || 0));
+    const safeAporte = Math.min(MAX_SAFE_MONEY, Math.max(0, Number(aporteMensal) || 0));
     setState((prev) => {
       const exists = prev.caixinhas.some((c) => c.tipo === 'aposentadoria');
       const caixinhas = exists
@@ -1327,6 +1433,8 @@ export default function App() {
       target.contaOrigem ||
       (target.contaOrigemId ? state.bancos.find((b) => b.id === target.contaOrigemId)?.nome : undefined) ||
       undefined;
+    // Sem conta de origem nenhum saldo é estornado; o aviso não pode prometer o que não acontece.
+    const ligadaAConta = state.bancos.some((b) => matchesExpenseOriginBank(b, target));
     const snapshotBanks = structuredClone(state.bancos);
     const snapshotList = structuredClone(list);
     const snapshotMovs = structuredClone(state.movimentacoes || []);
@@ -1336,26 +1444,34 @@ export default function App() {
         ...prev,
         bancos: next.bancos,
         despesasPorMes: { ...prev.despesasPorMes, [comp]: next.despesas },
-        movimentacoes: appendLedgerEntry(prev.movimentacoes, {
-          id: genId('mov'),
-          timestamp: new Date().toISOString(),
-          competencia: comp,
-          tipo: 'estorno',
-          descricao: `Estorno: ${target.descricao}`,
-          valor: target.valor,
-          direcao: 'entrada',
-          contaNome: refundBankName,
-        }),
+        // O extrato só registra estorno quando um saldo entrou de volta em alguma conta
+        movimentacoes: ligadaAConta
+          ? appendLedgerEntry(prev.movimentacoes, {
+              id: genId('mov'),
+              timestamp: new Date().toISOString(),
+              competencia: comp,
+              tipo: 'estorno',
+              descricao: `Estorno: ${target.descricao}`,
+              valor: target.valor,
+              direcao: 'entrada',
+              contaNome: refundBankName,
+            })
+          : prev.movimentacoes,
       };
     });
-    showToast(`Pagamento de "${target.descricao}" desfeito e saldo estornado.`, () => {
-      setState((prev) => ({
-        ...prev,
-        bancos: snapshotBanks,
-        despesasPorMes: { ...prev.despesasPorMes, [comp]: snapshotList },
-        movimentacoes: snapshotMovs,
-      }));
-    });
+    showToast(
+      ligadaAConta
+        ? `Pagamento de "${target.descricao}" desfeito e saldo estornado.`
+        : `Pagamento de "${target.descricao}" desfeito. O saldo não mudou: a despesa não está ligada a uma conta.`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          bancos: snapshotBanks,
+          despesasPorMes: { ...prev.despesasPorMes, [comp]: snapshotList },
+          movimentacoes: snapshotMovs,
+        }));
+      }
+    );
   };
 
   const handleEditExpenseAmount = (expenseId: string) => {
@@ -1368,7 +1484,7 @@ export default function App() {
       `Atualize o valor desta conta em ${formatMonthYear(comp)}. Se já estiver paga, o saldo em conta será reconciliado.`,
       target.valor,
       (novoVal) => {
-        const safeVal = Math.max(0, novoVal);
+        const safeVal = Math.min(MAX_SAFE_MONEY, Math.max(0, Number(novoVal) || 0));
         const snapshotBanks = structuredClone(state.bancos);
         const snapshotList = structuredClone(list);
         setState((prev) => {
@@ -1418,14 +1534,189 @@ export default function App() {
     });
   };
 
+  const handleDeleteExpenseGroup = (grupoParcelamentoId: string) => {
+    const comp = state.competenciaAtual;
+    const res = deleteInstallmentGroupPending(state.despesasPorMes, grupoParcelamentoId, comp);
+    if (res.removedCount === 0) return;
+
+    const snapshotDespesas = structuredClone(state.despesasPorMes);
+    setState((prev) => ({
+      ...prev,
+      despesasPorMes: res.despesasPorMes,
+    }));
+    showToast(
+      `${res.removedCount} ${
+        res.removedCount === 1 ? 'parcela em aberto removida' : 'parcelas em aberto removidas'
+      } a partir de ${formatMonthYear(comp)}.`,
+      () => {
+        setState((prev) => ({ ...prev, despesasPorMes: snapshotDespesas }));
+      }
+    );
+  };
+
+  const handleBatchPayExpenses = (expenseIds: string[], bankId: string | null) => {
+    const comp = state.competenciaAtual;
+    const currentList = state.despesasPorMes[comp] || [];
+    const res = payExpensesBatchInList(state.bancos, currentList, expenseIds, bankId, getLocalDateKey());
+    if (res.paidItems.length === 0) {
+      showToast('Nenhuma despesa pendente selecionada para quitar.');
+      return;
+    }
+
+    const bank = bankId ? state.bancos.find((b) => b.id === bankId) ?? null : null;
+    const snapshotBanks = structuredClone(state.bancos);
+    const snapshotList = structuredClone(currentList);
+    const snapshotMovs = structuredClone(state.movimentacoes || []);
+    const snapshotHistorico = structuredClone(state.historicoPatrimonio || []);
+
+    setState((prev) => ({
+      ...prev,
+      bancos: res.bancos,
+      despesasPorMes: {
+        ...prev.despesasPorMes,
+        [comp]: res.despesas,
+      },
+      movimentacoes:
+        res.paidTotal > 0
+          ? appendLedgerEntry(prev.movimentacoes, {
+              id: genId('mov'),
+              timestamp: new Date().toISOString(),
+              competencia: comp,
+              tipo: 'despesa_paga',
+              descricao:
+                res.paidItems.length === 1
+                  ? res.paidItems[0].descricao
+                  : `Quitação em lote (${res.paidItems.length} contas)`,
+              valor: res.paidTotal,
+              direcao: 'saida',
+              contaNome: bank?.nome,
+            })
+          : prev.movimentacoes,
+    }));
+
+    const bankNote = bank ? ` via ${bank.nome}` : '';
+    showToast(
+      `${res.paidItems.length} ${
+        res.paidItems.length === 1 ? 'despesa quitada' : 'despesas quitadas'
+      } (${fmtBRL(res.paidTotal)})${bankNote}.`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          bancos: snapshotBanks,
+          despesasPorMes: {
+            ...prev.despesasPorMes,
+            [comp]: snapshotList,
+          },
+          movimentacoes: snapshotMovs,
+          historicoPatrimonio: snapshotHistorico,
+        }));
+      }
+    );
+  };
+
+  const handleBatchUpdateExpenseCategory = (
+    expenseIds: string[],
+    categoria: ExpenseItem['categoria']
+  ) => {
+    const comp = state.competenciaAtual;
+    const currentList = state.despesasPorMes[comp] || [];
+    const res = updateExpensesCategoryBatchInList(currentList, expenseIds, categoria);
+    if (res.updatedCount === 0) return;
+
+    const snapshotList = structuredClone(currentList);
+    setState((prev) => ({
+      ...prev,
+      despesasPorMes: {
+        ...prev.despesasPorMes,
+        [comp]: res.despesas,
+      },
+    }));
+
+    showToast(
+      `${res.updatedCount} ${
+        res.updatedCount === 1 ? 'despesa movida' : 'despesas movidas'
+      } para ${categoria}.`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          despesasPorMes: {
+            ...prev.despesasPorMes,
+            [comp]: snapshotList,
+          },
+        }));
+      }
+    );
+  };
+
+  const handleBatchDeleteExpenses = (expenseIds: string[]) => {
+    const comp = state.competenciaAtual;
+    const currentList = state.despesasPorMes[comp] || [];
+    const res = deleteExpensesBatchFromList(state.bancos, currentList, expenseIds);
+    if (res.removedItems.length === 0) return;
+
+    const paidRemovedCount = res.removedItems.filter((item) => item.paga).length;
+    const snapshotBanks = structuredClone(state.bancos);
+    const snapshotList = structuredClone(currentList);
+    const snapshotMovs = structuredClone(state.movimentacoes || []);
+    const snapshotHistorico = structuredClone(state.historicoPatrimonio || []);
+
+    setState((prev) => ({
+      ...prev,
+      bancos: res.bancos,
+      despesasPorMes: {
+        ...prev.despesasPorMes,
+        [comp]: res.despesas,
+      },
+      movimentacoes:
+        res.refundedTotal > 0
+          ? appendLedgerEntry(prev.movimentacoes, {
+              id: genId('mov'),
+              timestamp: new Date().toISOString(),
+              competencia: comp,
+              tipo: 'estorno',
+              descricao: `Estorno em lote (${paidRemovedCount} ${
+                paidRemovedCount === 1 ? 'conta paga removida' : 'contas pagas removidas'
+              })`,
+              valor: res.refundedTotal,
+              direcao: 'entrada',
+            })
+          : prev.movimentacoes,
+    }));
+
+    const refundNote =
+      res.refundedTotal > 0 ? ` com estorno de ${fmtBRL(res.refundedTotal)}` : '';
+    showToast(
+      `${res.removedItems.length} ${
+        res.removedItems.length === 1 ? 'despesa removida' : 'despesas removidas'
+      }${refundNote}.`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          bancos: snapshotBanks,
+          despesasPorMes: {
+            ...prev.despesasPorMes,
+            [comp]: snapshotList,
+          },
+          movimentacoes: snapshotMovs,
+          historicoPatrimonio: snapshotHistorico,
+        }));
+      }
+    );
+  };
+
   // CRUD & Receitas Avulsas handlers
   const handleUpdateBank = (updated: BankAccount) => {
     const snapshot = structuredClone(state.bancos);
+    const rawSaldo = Number(updated.saldo);
+    if (!Number.isFinite(rawSaldo) || rawSaldo < -MAX_SAFE_MONEY || rawSaldo > MAX_SAFE_MONEY) {
+      showToast('Não foi possível atualizar a conta. O saldo informado excede o limite permitido.');
+      return;
+    }
     const safeUpdated: BankAccount = {
       ...updated,
       nome: updated.nome.trim() || 'Conta',
-      saldo: Number.isFinite(updated.saldo) ? updated.saldo : 0,
-      pctCDI: Math.max(0, Number(updated.pctCDI) || 0),
+      saldo: fromCents(toCents(rawSaldo)),
+      pctCDI: Math.max(0, Math.min(1000, Number(updated.pctCDI) || 0)),
     };
     setState((prev) => ({
       ...prev,
@@ -1438,13 +1729,30 @@ export default function App() {
 
   const handleUpdateGoal = (updated: Caixinha) => {
     const snapshot = structuredClone(state.caixinhas);
+    const rawSaldo = Number(updated.saldo);
+    const rawAporte = Number(updated.aporteMensal);
+    const rawMeta = Number(updated.meta);
+    if (
+      !Number.isFinite(rawSaldo) ||
+      rawSaldo < 0 ||
+      rawSaldo > MAX_SAFE_MONEY ||
+      !Number.isFinite(rawAporte) ||
+      rawAporte < 0 ||
+      rawAporte > MAX_SAFE_MONEY ||
+      !Number.isFinite(rawMeta) ||
+      rawMeta < 0 ||
+      rawMeta > MAX_SAFE_MONEY
+    ) {
+      showToast('Não foi possível atualizar a caixinha. Um ou mais valores estão fora do limite permitido.');
+      return;
+    }
     const safeUpdated: Caixinha = {
       ...updated,
       nome: updated.nome.trim() || 'Caixinha',
-      saldo: Math.max(0, Number(updated.saldo) || 0),
-      aporteMensal: Math.max(0, Number(updated.aporteMensal) || 0),
-      meta: Math.max(0, Number(updated.meta) || 0),
-      pctCDI: Math.max(0, Number(updated.pctCDI ?? 100) || 0),
+      saldo: fromCents(toCents(rawSaldo)),
+      aporteMensal: fromCents(toCents(rawAporte)),
+      meta: fromCents(toCents(rawMeta)),
+      pctCDI: Math.max(0, Math.min(1000, Number(updated.pctCDI ?? 100) || 0)),
     };
     setState((prev) => ({
       ...prev,
@@ -1455,15 +1763,68 @@ export default function App() {
     });
   };
 
+  const handleRecordPatrimonySnapshot = () => {
+    const comp = state.competenciaAtual;
+    const despesasMes = state.despesasPorMes[comp] || [];
+    const previousHistory = structuredClone(state.historicoPatrimonio || []);
+    const snapshot = buildPatrimonySnapshot({
+      competencia: comp,
+      bancos: state.bancos,
+      caixinhas: state.caixinhas,
+      dividas: state.dividas || [],
+      despesasMes,
+      updatedAt: new Date().toISOString(),
+    });
+    setState((prev) => ({
+      ...prev,
+      historicoPatrimonio: upsertPatrimonySnapshot(prev.historicoPatrimonio, snapshot),
+    }));
+    showToast(
+      `Fechamento patrimonial de ${formatMonthYear(comp)} registrado (${fmtBRL(snapshot.patrimonioLiquido)}).`,
+      () => {
+        setState((prev) => ({ ...prev, historicoPatrimonio: previousHistory }));
+      }
+    );
+  };
+
+  const handleDeletePatrimonySnapshot = (competencia: string) => {
+    if (competencia === state.competenciaAtual) return;
+    const existingList = state.historicoPatrimonio || [];
+    if (!existingList.some((s) => s.competencia === competencia)) return;
+    const previousHistory = structuredClone(existingList);
+    setState((prev) => ({
+      ...prev,
+      historicoPatrimonio: (prev.historicoPatrimonio || []).filter(
+        (s) => s.competencia !== competencia
+      ),
+    }));
+    showToast(`Fechamento patrimonial de ${formatMonthYear(competencia)} removido.`, () => {
+      setState((prev) => ({ ...prev, historicoPatrimonio: previousHistory }));
+    });
+  };
+
   const handleUpdateCard = (updated: CreditCard) => {
     const snapshot = structuredClone(state.cartoes);
+    const rawLimite = Number(updated.limiteTotal);
+    const rawFatura = Number(updated.faturaAtual);
+    if (
+      !Number.isFinite(rawLimite) ||
+      rawLimite < 0 ||
+      rawLimite > MAX_SAFE_MONEY ||
+      !Number.isFinite(rawFatura) ||
+      rawFatura < 0 ||
+      rawFatura > MAX_SAFE_MONEY
+    ) {
+      showToast('Não foi possível atualizar o cartão. Limite ou fatura excedem o valor permitido.');
+      return;
+    }
     const safeUpdated: CreditCard = {
       ...updated,
       nome: updated.nome.trim() || 'Cartão',
       diaCorte: Math.max(1, Math.min(31, Math.trunc(Number(updated.diaCorte) || 10))),
       diaVencimento: Math.max(1, Math.min(31, Math.trunc(Number(updated.diaVencimento) || 17))),
-      limiteTotal: Math.max(0, Number(updated.limiteTotal) || 0),
-      faturaAtual: Math.max(0, Number(updated.faturaAtual) || 0),
+      limiteTotal: fromCents(toCents(rawLimite)),
+      faturaAtual: fromCents(toCents(rawFatura)),
     };
     setState((prev) => ({
       ...prev,
@@ -1476,25 +1837,35 @@ export default function App() {
 
   const handleUpdateExpense = (updated: ExpenseItem) => {
     const comp = state.competenciaAtual;
-    const snapshotList = structuredClone(state.despesasPorMes[comp] || []);
-    const safeUpdated: ExpenseItem = {
-      ...updated,
-      descricao: updated.descricao.trim() || 'Despesa',
-      valor: Math.max(0, Number(updated.valor) || 0),
-      diaVencimento: Math.max(1, Math.min(31, Math.trunc(Number(updated.diaVencimento) || 10))),
-    };
+    const currentList = state.despesasPorMes[comp] || [];
+    const res = updateExpenseInList(state.bancos, currentList, updated.id, {
+      descricao: updated.descricao,
+      valor: updated.valor,
+      diaVencimento: updated.diaVencimento,
+      categoria: updated.categoria,
+      natureza: updated.natureza,
+    });
+    if (!res.updated) {
+      showToast(
+        'Não foi possível atualizar a despesa. Informe uma descrição e um valor válidos dentro do limite permitido.'
+      );
+      return;
+    }
+
+    const snapshotBanks = structuredClone(state.bancos);
+    const snapshotList = structuredClone(currentList);
     setState((prev) => ({
       ...prev,
+      bancos: res.bancos,
       despesasPorMes: {
         ...prev.despesasPorMes,
-        [comp]: (prev.despesasPorMes[comp] || []).map((d) =>
-          d.id === safeUpdated.id ? safeUpdated : d
-        ),
+        [comp]: res.despesas,
       },
     }));
-    showToast(`Despesa "${safeUpdated.descricao}" atualizada.`, () => {
+    showToast(`Despesa "${res.updated.descricao}" atualizada.`, () => {
       setState((prev) => ({
         ...prev,
+        bancos: snapshotBanks,
         despesasPorMes: {
           ...prev.despesasPorMes,
           [comp]: snapshotList,
@@ -1505,94 +1876,119 @@ export default function App() {
 
   const handleAddExtraIncome = (item: Omit<ExtraIncomeItem, 'id'>) => {
     const comp = state.competenciaAtual;
-    const safeItem: ExtraIncomeItem = {
+    const current = state.receitasPorMes?.[comp] || [];
+    const newItem: ExtraIncomeItem = {
       ...item,
       id: genId('rec'),
       descricao: item.descricao.trim() || 'Receita Extra',
-      valor: Math.max(0, Number(item.valor) || 0),
     };
-    const destBank = safeItem.contaDestinoId
-      ? state.bancos.find((b) => b.id === safeItem.contaDestinoId)
+    const res = addExtraIncomeWithBank(state.bancos, current, newItem);
+    if (!res.added) {
+      showToast(
+        'Não foi possível adicionar a receita extra. Informe um valor positivo dentro do limite permitido.'
+      );
+      return;
+    }
+
+    const added = res.added;
+    const destBank = added.contaDestinoId
+      ? state.bancos.find((b) => b.id === added.contaDestinoId)
       : undefined;
-    const snapshotReceitas = structuredClone(state.receitasPorMes?.[comp] || []);
+    const snapshotBanks = structuredClone(state.bancos);
+    const snapshotReceitas = structuredClone(current);
     const snapshotMovs = structuredClone(state.movimentacoes || []);
+    const snapshotHistorico = structuredClone(state.historicoPatrimonio || []);
+
     setState((prev) => ({
       ...prev,
+      bancos: res.bancos,
       receitasPorMes: {
         ...(prev.receitasPorMes || {}),
-        [comp]: [...(prev.receitasPorMes?.[comp] || []), safeItem],
+        [comp]: res.receitas,
       },
       movimentacoes:
-        safeItem.recebida && safeItem.valor > 0
+        added.recebida && added.valor > 0
           ? appendLedgerEntry(prev.movimentacoes, {
               id: genId('mov'),
               timestamp: new Date().toISOString(),
               competencia: comp,
               tipo: 'receita_extra',
-              descricao: safeItem.descricao,
-              valor: safeItem.valor,
+              descricao: added.descricao,
+              valor: added.valor,
               direcao: 'entrada',
               contaNome: destBank?.nome,
             })
           : prev.movimentacoes,
     }));
-    showToast(`Receita "${safeItem.descricao}" (${fmtBRL(safeItem.valor)}) adicionada.`, () => {
+
+    const creditNote =
+      added.recebida && destBank ? ` e creditada em ${destBank.nome}` : '';
+    showToast(`Receita "${added.descricao}" (${fmtBRL(added.valor)}) adicionada${creditNote}.`, () => {
       setState((prev) => ({
         ...prev,
+        bancos: snapshotBanks,
         receitasPorMes: {
           ...(prev.receitasPorMes || {}),
           [comp]: snapshotReceitas,
         },
         movimentacoes: snapshotMovs,
+          historicoPatrimonio: snapshotHistorico,
       }));
     });
   };
 
-  const handleToggleExtraIncome = (id: string) => {
+  const handleToggleExtraIncome = (id: string, bankIdOverride?: string | null) => {
     const comp = state.competenciaAtual;
     const current = state.receitasPorMes?.[comp] || [];
-    const target = current.find((r) => r.id === id);
-    if (!target) return;
+    const res = toggleExtraIncomeWithBank(state.bancos, current, id, bankIdOverride);
+    if (!res.target) return;
+
+    const target = res.target;
     const willBeReceived = !target.recebida;
-    const destBank = target.contaDestinoId
-      ? state.bancos.find((b) => b.id === target.contaDestinoId)
-      : undefined;
+    const snapshotBanks = structuredClone(state.bancos);
     const snapshotReceitas = structuredClone(current);
     const snapshotMovs = structuredClone(state.movimentacoes || []);
+    const snapshotHistorico = structuredClone(state.historicoPatrimonio || []);
+
     setState((prev) => ({
       ...prev,
+      bancos: res.bancos,
       receitasPorMes: {
         ...(prev.receitasPorMes || {}),
-        [comp]: (prev.receitasPorMes?.[comp] || []).map((r) =>
-          r.id === id ? { ...r, recebida: willBeReceived } : r
-        ),
+        [comp]: res.receitas,
       },
       movimentacoes:
-        willBeReceived && target.valor > 0
+        target.valor > 0 && (willBeReceived || res.bankUsed)
           ? appendLedgerEntry(prev.movimentacoes, {
               id: genId('mov'),
               timestamp: new Date().toISOString(),
               competencia: comp,
-              tipo: 'receita_extra',
-              descricao: target.descricao,
+              tipo: willBeReceived ? 'receita_extra' : 'estorno',
+              descricao: willBeReceived ? target.descricao : `Estorno receita: ${target.descricao}`,
               valor: target.valor,
-              direcao: 'entrada',
-              contaNome: destBank?.nome,
+              direcao: willBeReceived ? 'entrada' : 'saida',
+              contaNome: res.bankUsed?.nome,
             })
           : prev.movimentacoes,
     }));
     showToast(
       willBeReceived
-        ? `Receita "${target.descricao}" marcada como recebida.`
-        : `Receita "${target.descricao}" marcada como pendente.`,
+        ? res.bankUsed
+          ? `Receita "${target.descricao}" recebida e creditada em ${res.bankUsed.nome}.`
+          : `Receita "${target.descricao}" marcada como recebida.`
+        : res.bankUsed
+          ? `Recebimento de "${target.descricao}" desfeito e saldo estornado de ${res.bankUsed.nome}.`
+          : `Receita "${target.descricao}" marcada como pendente.`,
       () => {
         setState((prev) => ({
           ...prev,
+          bancos: snapshotBanks,
           receitasPorMes: {
             ...(prev.receitasPorMes || {}),
             [comp]: snapshotReceitas,
           },
           movimentacoes: snapshotMovs,
+          historicoPatrimonio: snapshotHistorico,
         }));
       }
     );
@@ -1673,8 +2069,8 @@ export default function App() {
 
     showToast(
       shouldDebitBank && bank
-        ? `Gasto "${safeDesc}" (${fmtBRL(safeValor)}) registrado e debitado de ${bank.nome}.`
-        : `Gasto "${safeDesc}" (${fmtBRL(safeValor)}) registrado em ${formatMonthYear(comp)}.`,
+        ? `Gasto "${safeDesc}" (${fmtBRL(safeValor)}) registrado e debitado de ${bank.nome}.${avisoDeLimiteExcedido(payload.categoria, comp, safeValor)}`
+        : `Gasto "${safeDesc}" (${fmtBRL(safeValor)}) registrado em ${formatMonthYear(comp)}.${avisoDeLimiteExcedido(payload.categoria, comp, safeValor)}`,
       () => {
         setState((prev) => ({
           ...prev,
@@ -1732,25 +2128,52 @@ export default function App() {
   const handleDeleteExtraIncome = (id: string) => {
     const comp = state.competenciaAtual;
     const current = state.receitasPorMes?.[comp] || [];
-    const target = current.find((r) => r.id === id);
-    if (!target) return;
+    const res = deleteExtraIncomeWithBank(state.bancos, current, id);
+    if (!res.target) return;
+
+    const target = res.target;
+    const snapshotBanks = structuredClone(state.bancos);
     const snapshotReceitas = structuredClone(current);
+    const snapshotMovs = structuredClone(state.movimentacoes || []);
+    const snapshotHistorico = structuredClone(state.historicoPatrimonio || []);
     setState((prev) => ({
       ...prev,
+      bancos: res.bancos,
       receitasPorMes: {
         ...(prev.receitasPorMes || {}),
-        [comp]: (prev.receitasPorMes?.[comp] || []).filter((r) => r.id !== id),
+        [comp]: res.receitas,
       },
+      movimentacoes:
+        res.bankRefunded && target.valor > 0
+          ? appendLedgerEntry(prev.movimentacoes, {
+              id: genId('mov'),
+              timestamp: new Date().toISOString(),
+              competencia: comp,
+              tipo: 'estorno',
+              descricao: `Estorno receita: ${target.descricao}`,
+              valor: target.valor,
+              direcao: 'saida',
+              contaNome: res.bankRefunded.nome,
+            })
+          : prev.movimentacoes,
     }));
-    showToast(`Receita "${target.descricao}" removida.`, () => {
-      setState((prev) => ({
-        ...prev,
-        receitasPorMes: {
-          ...(prev.receitasPorMes || {}),
-          [comp]: snapshotReceitas,
-        },
-      }));
-    });
+    showToast(
+      res.bankRefunded
+        ? `Receita "${target.descricao}" removida e valor estornado de ${res.bankRefunded.nome}.`
+        : `Receita "${target.descricao}" removida.`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          bancos: snapshotBanks,
+          receitasPorMes: {
+            ...(prev.receitasPorMes || {}),
+            [comp]: snapshotReceitas,
+          },
+          movimentacoes: snapshotMovs,
+          historicoPatrimonio: snapshotHistorico,
+        }));
+      }
+    );
   };
 
   // Vault Zero-Knowledge handlers
@@ -2064,6 +2487,125 @@ export default function App() {
     showToast('Planilha CSV exportada com proteção anti-injeção.');
   };
 
+  const handleExportLedgerCSV = (entries: LedgerEntry[]) => {
+    if (!Array.isArray(entries) || entries.length === 0) {
+      showToast('Não há movimentações visíveis no extrato para exportar.');
+      return;
+    }
+    const dirLabels: Record<LedgerEntry['direcao'], string> = {
+      entrada: 'Entrada',
+      saida: 'Saída',
+      neutro: 'Transferência / Neutra',
+    };
+    let csv = '\uFEFFData;Competência;Tipo;Direção;Descrição;Conta;Valor\n';
+    entries.forEach((entry) => {
+      const dt = new Date(entry.timestamp);
+      const formattedDate = Number.isFinite(dt.getTime())
+        ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+        : entry.timestamp;
+      const signedVal =
+        entry.direcao === 'saida'
+          ? -Math.abs(entry.valor)
+          : entry.valor;
+      const row = [
+        sanitizeCsvCell(formattedDate),
+        sanitizeCsvCell(entry.competencia),
+        sanitizeCsvCell(entry.tipo),
+        sanitizeCsvCell(dirLabels[entry.direcao] || entry.direcao),
+        sanitizeCsvCell(entry.descricao),
+        sanitizeCsvCell(entry.contaNome || '-'),
+        sanitizeCsvCell(signedVal.toFixed(2).replace('.', ',')),
+      ].join(';');
+      csv += `${row}\n`;
+    });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `fintrack_extrato_${getLocalDateKey()}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Extrato CSV exportado (${entries.length} movimentações) com proteção anti-injeção.`);
+  };
+
+  const handlePrintMonthlyReport = useCallback(() => {
+    if (privacyMode) {
+      showToast(
+        'Modo Privacidade ativo: o relatório será impresso com valores ocultos. Desative o modo privacidade para imprimir valores reais.'
+      );
+      // A caixa de impressão pausa a página: o aviso precisa chegar à tela antes dela
+      window.setTimeout(() => window.print(), 700);
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print();
+    }
+  }, [privacyMode, showToast]);
+
+  const handleImportStatementBatch = (payload: {
+    items: ImportedTransactionDraft[];
+    targetType: 'bank' | 'card';
+    targetBankId: string | null;
+    targetCardId: string | null;
+    adjustBankBalance: boolean;
+  }) => {
+    const snapshotBanks = structuredClone(state.bancos);
+    const snapshotDespesas = structuredClone(state.despesasPorMes);
+    const snapshotReceitas = structuredClone(state.receitasPorMes);
+    const snapshotMovs = structuredClone(state.movimentacoes || []);
+    const snapshotHistorico = structuredClone(state.historicoPatrimonio || []);
+
+    const res = applyImportedStatementBatch({
+      state,
+      items: payload.items,
+      targetType: payload.targetType,
+      targetBankId: payload.targetBankId,
+      targetCardId: payload.targetCardId,
+      adjustBankBalance: payload.adjustBankBalance,
+      makeId: genId,
+    });
+
+    const totalAdded = res.expensesAddedCount + res.incomesAddedCount;
+    if (totalAdded === 0) {
+      showToast('Nenhum lançamento válido selecionado para importar.');
+      return;
+    }
+
+    setState((prev) => ({
+      ...prev,
+      bancos: res.bancos,
+      despesasPorMes: res.despesasPorMes,
+      receitasPorMes: res.receitasPorMes,
+      movimentacoes: res.movimentacoes,
+    }));
+
+    const parts: string[] = [];
+    if (res.expensesAddedCount > 0) parts.push(`${res.expensesAddedCount} despesa(s)`);
+    if (res.incomesAddedCount > 0) parts.push(`${res.incomesAddedCount} receita(s)`);
+    // O extrato guarda as 500 mais recentes: um lote grande pode deixar para trás o histórico antigo
+    const evictedLedgerCount = Math.max(
+      0,
+      (state.movimentacoes || []).length + res.movimentacoes.length - MAX_LEDGER_ITEMS
+    );
+    const avisoExtrato =
+      evictedLedgerCount > 0
+        ? ` ${evictedLedgerCount} movimentações antigas saíram do extrato (limite de ${MAX_LEDGER_ITEMS}). Desfaça ou exporte o extrato antes de importar lotes grandes.`
+        : '';
+    showToast(
+      `Importação concluída: ${parts.join(' e ')} adicionada(s).${avisoExtrato}`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          bancos: snapshotBanks,
+          despesasPorMes: snapshotDespesas,
+          receitasPorMes: snapshotReceitas,
+          movimentacoes: snapshotMovs,
+          historicoPatrimonio: snapshotHistorico,
+        }));
+      }
+    );
+  };
+
   const handleLaunchTaxExpense = (payload: {
     descricao: string;
     valor: number;
@@ -2215,7 +2757,7 @@ export default function App() {
                   type="button"
                   onClick={() => setUnlockShowSecret((v) => !v)}
                   aria-label={unlockShowSecret ? 'Ocultar credencial' : 'Mostrar credencial'}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
                 >
                   {unlockShowSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -2245,7 +2787,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col xl:pl-60">
+    <div className="fintrack-app-shell min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col xl:pl-60">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-emerald-700 focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
@@ -2276,10 +2818,27 @@ export default function App() {
             </span>
           </a>
 
-          <div className="shrink-0 xl:mt-6">
+          <div className="flex items-center gap-2 shrink-0 xl:block xl:mt-6">
             <button
               type="button"
-              onClick={() => setActiveModal('newExpense')}
+              onClick={() => setPrivacyMode((p) => !p)}
+              aria-pressed={privacyMode}
+              aria-label={privacyMode ? 'Mostrar valores financeiros' : 'Ocultar valores financeiros'}
+              title={privacyMode ? 'Mostrar valores financeiros' : 'Ocultar valores financeiros'}
+              className="md:hidden inline-flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {privacyMode ? (
+                <EyeOff className="w-5 h-5" aria-hidden="true" />
+              ) : (
+                <Eye className="w-5 h-5" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setExpensePrefillAmount(null);
+                setActiveModal('newExpense');
+              }}
               className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 xl:w-full xl:justify-center xl:text-sm"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -2421,7 +2980,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setStorageWarning(null)}
-              className="px-2.5 py-1 rounded-md border border-amber-400/60 font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer shrink-0"
+              className="min-h-[44px] px-3 py-2 rounded-md border border-amber-400/60 font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer shrink-0"
             >
               Dispensar
             </button>
@@ -2505,9 +3064,49 @@ export default function App() {
               </span>
             </button>
 
-            <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              Competência: <strong className="text-slate-800 dark:text-slate-200">{formatMonthYear(state.competenciaAtual)}</strong>
-            </span>
+            <div
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/70 px-1 py-0.5 dark:border-slate-800 dark:bg-slate-900/70"
+              role="group"
+              aria-label="Seletor global de competência"
+            >
+              <button
+                type="button"
+                onClick={() => handleChangeMonth(-1)}
+                aria-label="Mês anterior"
+                title="Mês anterior"
+                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <div className="flex items-center gap-1.5 px-1.5 whitespace-nowrap">
+                <span
+                  aria-live="polite"
+                  className="text-xs font-semibold text-slate-800 dark:text-slate-200"
+                >
+                  {formatMonthYear(state.competenciaAtual)}
+                </span>
+                {state.competenciaAtual !== getLocalMonthKey() && (
+                  <button
+                    type="button"
+                    onClick={handleGoToCurrentMonth}
+                    aria-label="Voltar para a competência atual"
+                    title="Voltar para o mês atual"
+                    className="min-h-[44px] px-2 rounded-lg text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer"
+                  >
+                    Atual
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => handleChangeMonth(1)}
+                aria-label="Próximo mês"
+                title="Próximo mês"
+                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <div className="hidden flex-wrap items-center gap-2 md:flex lg:flex-nowrap">
@@ -2543,6 +3142,26 @@ export default function App() {
               className="min-h-[44px] min-w-[44px] p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center transition-colors cursor-pointer"
             >
               {darkMode ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrintMonthlyReport}
+              aria-label="Imprimir relatório mensal"
+              title="Imprimir ou salvar relatório do mês em PDF"
+              className="hidden xl:inline-flex min-h-[44px] min-w-[44px] p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 items-center justify-center transition-colors cursor-pointer"
+            >
+              <Printer className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal('keyboardShortcuts')}
+              aria-label="Abrir guia de atalhos de teclado (?)"
+              title="Atalhos de teclado (?)"
+              className="hidden xl:inline-flex min-h-[44px] min-w-[44px] p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 items-center justify-center transition-colors cursor-pointer"
+            >
+              <Keyboard className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <button
@@ -2616,14 +3235,19 @@ export default function App() {
           key={activeTab}
           role="tabpanel"
           id={`tabpanel-${activeTab}`}
-          aria-labelledby={
-            activeTab === 'diagnostico'
-              ? 'tab-diagnostico'
-              : activeTab === 'mais'
-                ? undefined
-                : `tab-${activeTab}`
+          aria-label={
+            ({
+              'visao-geral': 'Hoje',
+              bancos: 'Bancos & Saldos',
+              caixinhas: 'Caixinhas & Metas',
+              contracheque: 'Salário & Contracheque',
+              cartoes: 'Cartões de Crédito',
+              despesas: 'Despesas & Orçamento',
+              impostos: 'Impostos & Reforma Tributária',
+              diagnostico: 'Diagnóstico & Auditoria do App',
+              mais: 'Mais',
+            } as Record<string, string>)[activeTab] ?? 'Seção ativa'
           }
-          aria-label={activeTab === 'mais' ? 'Mais' : undefined}
           initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={
@@ -2644,6 +3268,9 @@ export default function App() {
             onToggleTheme={() => setDarkMode((current) => !current)}
             onOpenVault={() => setActiveModal('vaultSecurity')}
             onOpenBackup={() => setActiveModal('backup')}
+            onOpenImportStatement={() => setActiveModal('importStatement')}
+            onPrintReport={handlePrintMonthlyReport}
+            onOpenShortcuts={() => setActiveModal('keyboardShortcuts')}
           />
         )}
 
@@ -2659,13 +3286,22 @@ export default function App() {
               </div>
             }
           >
-            <AuditDiagnosticView state={state} onNavigate={(tab) => setActiveTab(tab)} />
+            <AuditDiagnosticView
+              state={state}
+              vaultActive={vaultActive}
+              daysSinceBackup={daysSinceBackup}
+              privacyMode={privacyMode}
+              onNavigate={(tab) => setActiveTab(tab)}
+              onOpenVault={() => setActiveModal('vaultSecurity')}
+              onOpenBackup={() => setActiveModal('backup')}
+            />
           </Suspense>
         )}
 
         {activeTab === 'visao-geral' && (
           <OverviewTab
             state={state}
+            privacyMode={privacyMode}
             daysUntilNextPayday={paydayInfo.daysRemaining}
             nextPaydayFormatted={paydayInfo.formattedDate}
             onNavigate={(tab) => setActiveTab(tab)}
@@ -2676,6 +3312,19 @@ export default function App() {
             }}
             onLoadDemoData={handleLoadDemoData}
             onQuickPocketExpense={handleQuickPocketExpense}
+            onPayExpenseFromOverview={(expId) => {
+              setSelectedId(expId);
+              setActiveModal('payExpense');
+            }}
+            onSelectCategoryFromOverview={(categoria) => {
+              setExpenseCategoryFilter(categoria as ExpenseCategoryFilter);
+              setActiveTab('despesas');
+            }}
+            onOpenNewExpenseWithAmount={(amount) => {
+              setExpenseFormCard(null);
+              setExpensePrefillAmount(amount);
+              setActiveModal('newExpense');
+            }}
           />
         )}
 
@@ -2688,6 +3337,8 @@ export default function App() {
               onAdjustBankBalance={handleAdjustBankBalance}
               onUpdateBank={handleUpdateBank}
               onDeleteBank={handleDeleteBank}
+              onExportLedgerCSV={handleExportLedgerCSV}
+              onOpenImportStatement={() => setActiveModal('importStatement')}
               onUpdateCdiRate={(newRate) =>
                 setState((prev) => ({
                   ...prev,
@@ -2702,6 +3353,7 @@ export default function App() {
           <Suspense fallback={<TabLoadingFallback label="caixinhas e metas" />}>
             <GoalsTab
               state={state}
+              privacyMode={privacyMode}
               onOpenNewGoal={() => setActiveModal('newGoal')}
               onOpenFireModal={() => setActiveModal('fireConfig')}
               onOpenAporteModal={(cxId) => {
@@ -2714,6 +3366,8 @@ export default function App() {
               }}
               onUpdateGoal={handleUpdateGoal}
               onDeleteGoal={handleDeleteGoal}
+              onRecordPatrimonySnapshot={handleRecordPatrimonySnapshot}
+              onDeletePatrimonySnapshot={handleDeletePatrimonySnapshot}
               onUpdateFireParams={(swrPct, realReturnPct) =>
                 setState((prev) => ({
                   ...prev,
@@ -2732,6 +3386,16 @@ export default function App() {
           <Suspense fallback={<TabLoadingFallback label="contracheque" />}>
             <PayrollTab
             state={state}
+            onUpdateJornadaHoras={(hours) => {
+              const clamped = Math.round(Math.max(40, Math.min(360, Number(hours) || 220)));
+              setState((prev) => ({
+                ...prev,
+                configuracoes: {
+                  ...prev.configuracoes,
+                  jornadaHorasMensais: clamped,
+                },
+              }));
+            }}
             onAddProvento={handleAddProvento}
             onUpdateProvento={handleUpdateProvento}
             onRemoveProvento={handleRemoveProvento}
@@ -2790,6 +3454,16 @@ export default function App() {
                 setState((prev) => ({ ...prev, historicoContracheques: snapshotHistorico }));
               });
             }}
+            onLaunchPayrollExtraIncome={(payload) =>
+              handleAddExtraIncome({
+                descricao: payload.descricao,
+                valor: payload.valor,
+                categoria: payload.categoria,
+                data: resolveCompetenceDateKey(state.competenciaAtual),
+                recebida: false,
+                contaDestinoId: state.bancos[0]?.id ?? null,
+              })
+            }
             />
           </Suspense>
         )}
@@ -2852,31 +3526,20 @@ export default function App() {
           <Suspense fallback={<TabLoadingFallback label="despesas" />}>
             <ExpensesTab
             state={state}
+            privacyMode={privacyMode}
             statusFilter={expenseStatusFilter}
             setStatusFilter={setExpenseStatusFilter}
             categoryFilter={expenseCategoryFilter}
             setCategoryFilter={setExpenseCategoryFilter}
             searchQuery={expenseSearchQuery}
             setSearchQuery={setExpenseSearchQuery}
-            onChangeMonth={(delta) => {
-              const [yStr, mStr] = state.competenciaAtual.split('-');
-              let y = parseInt(yStr, 10);
-              let m = parseInt(mStr, 10) + delta;
-              while (m > 12) {
-                m -= 12;
-                y += 1;
-              }
-              while (m < 1) {
-                m += 12;
-                y -= 1;
-              }
-              const nextComp = `${y}-${String(m).padStart(2, '0')}`;
-              setState((prev) => ({ ...prev, competenciaAtual: nextComp }));
+            onChangeMonth={handleChangeMonth}
+            onGoToCurrentMonth={handleGoToCurrentMonth}
+            onSelectCompetencia={(comp) => setState((prev) => ({ ...prev, competenciaAtual: comp }))}
+            onOpenNewExpenseModal={() => {
+              setExpensePrefillAmount(null);
+              setActiveModal('newExpense');
             }}
-            onGoToCurrentMonth={() => {
-              setState((prev) => ({ ...prev, competenciaAtual: getLocalMonthKey() }));
-            }}
-            onOpenNewExpenseModal={() => setActiveModal('newExpense')}
             onOpenTemplateModal={() => setActiveModal('templateModal')}
             onOpenPayExpenseModal={(expId) => {
               setSelectedId(expId);
@@ -2886,6 +3549,10 @@ export default function App() {
             onEditExpenseAmount={handleEditExpenseAmount}
             onUpdateExpense={handleUpdateExpense}
             onDeleteExpense={handleDeleteExpense}
+            onDeleteExpenseGroup={handleDeleteExpenseGroup}
+            onBatchPayExpenses={handleBatchPayExpenses}
+            onBatchUpdateExpenseCategory={handleBatchUpdateExpenseCategory}
+            onBatchDeleteExpenses={handleBatchDeleteExpenses}
             onAddExtraIncome={handleAddExtraIncome}
             onToggleExtraIncome={handleToggleExtraIncome}
             onDeleteExtraIncome={handleDeleteExtraIncome}
@@ -2949,11 +3616,35 @@ export default function App() {
             }}
             onOpenDefineLimit={() => setActiveModal('defineLimit')}
             onAddDebt={(debt: Omit<DebtItem, 'id'>) => {
+              const saldoDevedor = Number(debt.saldoDevedor);
+              const taxaJurosMensal = Number(debt.taxaJurosMensal);
+              const parcelaMinima = Number(debt.parcelaMinima);
+              if (
+                !Number.isFinite(saldoDevedor) ||
+                saldoDevedor < 0 ||
+                saldoDevedor > MAX_SAFE_MONEY ||
+                !Number.isFinite(taxaJurosMensal) ||
+                taxaJurosMensal < 0 ||
+                taxaJurosMensal > 1000 ||
+                !Number.isFinite(parcelaMinima) ||
+                parcelaMinima < 0 ||
+                parcelaMinima > MAX_SAFE_MONEY
+              ) {
+                showToast('Não foi possível adicionar a dívida. Verifique os valores numéricos informados.');
+                return;
+              }
+              const safeDebt: DebtItem = {
+                id: genId('div'),
+                nome: debt.nome.trim() || 'Dívida',
+                saldoDevedor: fromCents(toCents(saldoDevedor)),
+                taxaJurosMensal: Math.round(taxaJurosMensal * 100) / 100,
+                parcelaMinima: fromCents(toCents(parcelaMinima)),
+              };
               setState((prev) => ({
                 ...prev,
-                dividas: [...(prev.dividas || []), { ...debt, id: genId('div') }],
+                dividas: [...(prev.dividas || []), safeDebt],
               }));
-              showToast(`Dívida "${debt.nome}" adicionada ao planejador.`);
+              showToast(`Dívida "${safeDebt.nome}" adicionada ao planejador.`);
             }}
             onUpdateDebt={handleUpdateDebt}
             onDeleteDebt={(id) => {
@@ -2992,6 +3683,8 @@ export default function App() {
         </motion.div>
       </main>
 
+      <PrintableMonthlyReport state={state} privacyMode={privacyMode} />
+
       <MobilePrimaryNav activeTab={activeTab} onSelect={handleMobileDestinationSelect} />
 
       {/* MODALS */}
@@ -3016,9 +3709,11 @@ export default function App() {
           setPayInvoiceTarget(null);
           // O cartão pedido pela aba Cartões só vale para a abertura em curso
           setExpenseFormCard(null);
+          setExpensePrefillAmount(null);
         }}
         onOpenModal={(modal) => setActiveModal(modal)}
         expenseFormCard={expenseFormCard}
+        expensePrefillAmount={expensePrefillAmount}
         payInvoiceTarget={payInvoiceTarget}
         onConfirmPayInvoice={handleConfirmPayInvoice}
         onSaveLimit={(categoria, total, cadencia) => {
@@ -3039,22 +3734,24 @@ export default function App() {
         onSaveFireGoal={handleSaveFireGoal}
         onExecuteGoalTransfer={handleExecuteGoalTransfer}
         onSaveCard={(nome, diaCorte, diaVencimento, beneficio, limiteTotal, faturaAtual) => {
+          const safeLimite = Math.min(MAX_SAFE_MONEY, Math.max(0, Number(limiteTotal) || 0));
+          const safeFatura = Math.min(MAX_SAFE_MONEY, Math.max(0, Number(faturaAtual) || 0));
           setState((prev) => ({
             ...prev,
             cartoes: [
               ...prev.cartoes,
               {
                 id: genId('c'),
-                nome,
+                nome: nome.trim() || 'Cartão',
                 diaCorte,
                 diaVencimento,
                 beneficio,
-                limiteTotal: Math.max(0, limiteTotal),
-                faturaAtual: Math.max(0, faturaAtual),
+                limiteTotal: fromCents(toCents(safeLimite)),
+                faturaAtual: fromCents(toCents(safeFatura)),
               },
             ],
           }));
-          showToast(`Cartão "${nome}" adicionado.`);
+          showToast(`Cartão "${nome.trim() || 'Cartão'}" adicionado.`);
         }}
         onSaveNewExpense={handleSaveNewExpense}
         onConfirmPayExpense={handleConfirmPayExpense}
@@ -3135,6 +3832,8 @@ export default function App() {
         }}
         onExportJSON={handleExportJSON}
         onExportCSV={handleExportCSV}
+        onPrintReport={handlePrintMonthlyReport}
+        onConfirmImportStatement={handleImportStatementBatch}
         onImportJSON={(file) => {
           void (async () => {
             if (file.size > MAX_BACKUP_FILE_BYTES) {
@@ -3197,7 +3896,10 @@ export default function App() {
         <button
           id="fintrack-new-expense-fab"
           type="button"
-          onClick={() => setActiveModal('newExpense')}
+          onClick={() => {
+            setExpensePrefillAmount(null);
+            setActiveModal('newExpense');
+          }}
           aria-label="Registrar novo gasto"
           style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom, 0px))' }}
           className="md:hidden fixed right-5 z-30 w-14 h-14 min-h-[44px] min-w-[44px] rounded-full bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"

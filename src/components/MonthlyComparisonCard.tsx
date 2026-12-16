@@ -6,6 +6,7 @@ import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
 
 interface MonthlyComparisonCardProps {
   state: AppState;
+  privacyMode?: boolean;
   onNavigate: (tab: string) => void;
 }
 
@@ -14,6 +15,7 @@ const formatPercentage = (value: number) =>
 
 export const MonthlyComparisonCard: React.FC<MonthlyComparisonCardProps> = ({
   state,
+  privacyMode = false,
   onNavigate,
 }) => {
   const currentCompetencia = state.competenciaAtual;
@@ -224,7 +226,11 @@ export const MonthlyComparisonCard: React.FC<MonthlyComparisonCardProps> = ({
                           ? 'text-rose-700 dark:text-rose-400'
                           : 'text-slate-500 dark:text-slate-400'
                       }`}
-                      aria-label={`Variação de ${fmtBRL(category.delta)}`}
+                      aria-label={
+                        privacyMode
+                          ? 'Variação de valor oculto'
+                          : `Variação de ${fmtBRL(category.delta)}`
+                      }
                     >
                       {category.delta > 0 ? '+' : ''}{fmtBRL(category.delta)}
                     </span>
