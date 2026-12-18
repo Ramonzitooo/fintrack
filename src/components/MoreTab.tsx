@@ -5,11 +5,14 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Keyboard,
   Moon,
+  Printer,
   Scale,
   Search,
   Shield,
   Sun,
+  Upload,
   type LucideIcon,
 } from 'lucide-react';
 import type { AppTab } from '../utils/navigation';
@@ -33,6 +36,9 @@ interface MoreTabProps {
   onToggleTheme: () => void;
   onOpenVault: () => void;
   onOpenBackup: () => void;
+  onOpenImportStatement?: () => void;
+  onPrintReport?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 export function MoreTab({
@@ -46,6 +52,9 @@ export function MoreTab({
   onToggleTheme,
   onOpenVault,
   onOpenBackup,
+  onOpenImportStatement,
+  onPrintReport,
+  onOpenShortcuts,
 }: MoreTabProps) {
   const sections: ReadonlyArray<{
     id: AppTab;
@@ -107,6 +116,36 @@ export function MoreTab({
       icon: Download,
       onClick: onOpenBackup,
     },
+    ...(onOpenImportStatement
+      ? [
+          {
+            label: 'Importar Extrato (OFX / CSV)',
+            description: 'Leia extratos bancários e faturas 100% offline.',
+            icon: Upload,
+            onClick: onOpenImportStatement,
+          },
+        ]
+      : []),
+    ...(onPrintReport
+      ? [
+          {
+            label: 'Imprimir Relatório do Mês',
+            description: 'Gere uma versão limpa ou salve em PDF offline.',
+            icon: Printer,
+            onClick: onPrintReport,
+          },
+        ]
+      : []),
+    ...(onOpenShortcuts
+      ? [
+          {
+            label: 'Atalhos de Teclado',
+            description: 'Consulte as teclas rápidas disponíveis (tecla ?).',
+            icon: Keyboard,
+            onClick: onOpenShortcuts,
+          },
+        ]
+      : []),
   ];
 
   return (

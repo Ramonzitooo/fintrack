@@ -1,6 +1,7 @@
 import {
   addMoney,
   BankAccount,
+  buildPatrimonySnapshot,
   Caixinha,
   calculateOfficialPayrollTaxes,
   CreditCard,
@@ -12,9 +13,13 @@ import {
   MAX_INSTALLMENTS,
   MAX_LEDGER_ITEMS,
   MAX_SAFE_MONEY,
+  PatrimonySnapshot,
   PayrollItem,
   RecurringExpenseTemplate,
+  subMoney,
 } from './financeMath';
+
+export type { PatrimonySnapshot };
 
 export const STORAGE_KEY = 'APP_FINANCEIRO_V2_DATA';
 export const LAST_BACKUP_AT_KEY = 'FINTRACK_LAST_BACKUP_AT';
@@ -66,6 +71,7 @@ export interface AppState {
   receitasPorMes: Record<string, ExtraIncomeItem[]>;
   movimentacoes: LedgerEntry[];
   salariosRecebidosMeses: string[];
+  historicoPatrimonio: PatrimonySnapshot[];
   configPagamento: {
     tipo: 'quintoDiaUtil' | 'diaFixo' | 'dataExata';
     diaFixo: number;
@@ -77,6 +83,7 @@ export interface AppState {
     taxaCdiAnual: number;
     swrAnualPct: number;
     jurosReaisAnualPct: number;
+    jornadaHorasMensais: number;
   };
 }
 
@@ -112,6 +119,7 @@ export const DEFAULT_STATE: AppState = {
   receitasPorMes: {},
   movimentacoes: [],
   salariosRecebidosMeses: [],
+  historicoPatrimonio: [],
   configPagamento: {
     tipo: 'quintoDiaUtil',
     diaFixo: 5,
@@ -126,6 +134,7 @@ export const DEFAULT_STATE: AppState = {
     taxaCdiAnual: 10.75,
     swrAnualPct: 4.0,
     jurosReaisAnualPct: 5.0,
+    jornadaHorasMensais: 220,
   },
 };
 
@@ -646,7 +655,8 @@ function parseDespesasPorMes(
 
 function parseReceitasPorMes(
   rawMeses: any,
-  fallback: Record<string, ExtraIncomeItem[]>
+  fallback: Record<string, ExtraIncomeItem[]>,
+  bankIds?: ReadonlySet<string>
 ): Record<string, ExtraIncomeItem[]> {
   if (!rawMeses || typeof rawMeses !== 'object' || Array.isArray(rawMeses)) return fallback;
   const cleanMes: Record<string, ExtraIncomeItem[]> = {};
@@ -664,7 +674,11 @@ function parseReceitasPorMes(
           categoria: safeStr(r.categoria, 'Outros'),
           data: typeof r.data === 'string' ? safeStr(r.data, `${k}-01`) : `${k}-01`,
           recebida: Boolean(r.recebida),
-          contaDestinoId: safeStr(r.contaDestinoId, '') || null,
+          contaDestinoId: (() => {
+            const candidate = safeStr(r.contaDestinoId, '') || null;
+            if (!candidate) return null;
+            return bankIds && !bankIds.has(candidate) ? null : candidate;
+          })(),
         });
       }
       cleanMes[k] = items;
@@ -732,6 +746,7 @@ function parseConfiguracoes(
     taxaCdiAnual: finiteNum(rawConfig.taxaCdiAnual, 10.75, 0),
     swrAnualPct: finiteNum(rawConfig.swrAnualPct, 4.0, 0),
     jurosReaisAnualPct: finiteNum(rawConfig.jurosReaisAnualPct, 5.0, 0),
+    jornadaHorasMensais: Math.round(finiteNum(rawConfig.jornadaHorasMensais, 220, 40, 360)),
   };
 }
 
@@ -777,6 +792,49 @@ function parseSalariosRecebidosMeses(rawMeses: unknown, fallback: string[]): str
   return Array.from(seen);
 }
 
+function parseHistoricoPatrimonio(
+  rawHistory: unknown,
+  fallback: PatrimonySnapshot[]
+): PatrimonySnapshot[] {
+  if (!Array.isArray(rawHistory)) return fallback;
+  const byMonth = new Map<string, PatrimonySnapshot>();
+  const slice = rawHistory.slice(-MAX_COLLECTION_ITEMS);
+  for (let i = 0; i < slice.length; i++) {
+    const item = slice[i];
+    if (!item || typeof item !== 'object') continue;
+    const comp = typeof item.competencia === 'string' ? item.competencia.trim() : '';
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(comp)) continue;
+
+    const totalBancos = finiteNum(item.totalBancos, 0, -MAX_SAFE_MONEY, MAX_SAFE_MONEY);
+    const totalCaixinhas = finiteNum(item.totalCaixinhas, 0, 0, MAX_SAFE_MONEY);
+    const totalDividas = finiteNum(item.totalDividas, 0, 0, MAX_SAFE_MONEY);
+    const contasPendentes = finiteNum(item.contasPendentes, 0, 0, MAX_SAFE_MONEY);
+    const computedNet = subMoney(
+      subMoney(addMoney(totalBancos, totalCaixinhas), contasPendentes),
+      totalDividas
+    );
+    const patrimonioLiquido = finiteNum(
+      item.patrimonioLiquido,
+      computedNet,
+      -MAX_SAFE_MONEY,
+      MAX_SAFE_MONEY
+    );
+
+    byMonth.set(comp, {
+      competencia: comp,
+      totalBancos,
+      totalCaixinhas,
+      totalDividas,
+      contasPendentes,
+      patrimonioLiquido,
+      updatedAt: safeStr(item.updatedAt, ''),
+    });
+  }
+  return Array.from(byMonth.values())
+    .sort((a, b) => a.competencia.localeCompare(b.competencia))
+    .slice(-MAX_MONTH_BUCKETS);
+}
+
 export function normalizeState(raw: any): AppState {
   const base = structuredClone(DEFAULT_STATE);
   base.competenciaAtual = getLocalMonthKey();
@@ -804,11 +862,19 @@ export function normalizeState(raw: any): AppState {
     base.despesasPorMes,
     new Set(base.cartoes.map((c) => c.id))
   );
-  base.receitasPorMes = parseReceitasPorMes(src.receitasPorMes, base.receitasPorMes);
+  base.receitasPorMes = parseReceitasPorMes(
+    src.receitasPorMes,
+    base.receitasPorMes,
+    new Set(base.bancos.map((b) => b.id))
+  );
   base.movimentacoes = parseMovimentacoes(src.movimentacoes, base.movimentacoes);
   base.salariosRecebidosMeses = parseSalariosRecebidosMeses(
     src.salariosRecebidosMeses,
     base.salariosRecebidosMeses
+  );
+  base.historicoPatrimonio = parseHistoricoPatrimonio(
+    src.historicoPatrimonio,
+    base.historicoPatrimonio
   );
   base.configPagamento = parseConfigPagamento(src.configPagamento, base.configPagamento);
 
@@ -827,6 +893,7 @@ const RECOGNIZED_IMPORT_KEYS = [
   'receitasPorMes',
   'movimentacoes',
   'salariosRecebidosMeses',
+  'historicoPatrimonio',
   'salario',
   'despesasFixasMolde',
   'dividas',
@@ -837,7 +904,8 @@ const BACKUP_SHA256_MISMATCH_ERROR =
 
 let memoryLastBackupAt: string | null = null;
 
-function getFunctionalLocalStorage(): Storage | null {
+/** Acesso ao localStorage que não lança quando o navegador bloqueia o armazenamento. */
+export function getFunctionalLocalStorage(): Storage | null {
   try {
     const ls = globalThis.localStorage;
     if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') {
@@ -1064,6 +1132,13 @@ export function createDemoSampleState(competencia?: string): AppState {
     typeof competencia === 'string' && /^\d{4}-\d{2}$/.test(competencia)
       ? competencia
       : getLocalMonthKey();
+  const [compYear, compMonth] = comp.split('-').map(Number);
+  const shiftMonthKey = (offset: number) => {
+    const dt = new Date(compYear, compMonth - 1 + offset, 1);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  };
+  const prevComp2 = shiftMonthKey(-2);
+  const prevComp1 = shiftMonthKey(-1);
   const bruto = 6500;
   const taxes = calculateOfficialPayrollTaxes(bruto, 0);
   const descontosTotal = addMoney(taxes.inss, taxes.irrf);
@@ -1344,6 +1419,127 @@ export function createDemoSampleState(competencia?: string): AppState {
       },
     ],
     salariosRecebidosMeses: [],
+    historicoPatrimonio: [
+      {
+        competencia: prevComp2,
+        totalBancos: 3500,
+        totalCaixinhas: 56100,
+        totalDividas: 0,
+        contasPendentes: 800,
+        patrimonioLiquido: 58800,
+        updatedAt: `${prevComp2}-28T20:00:00.000Z`,
+      },
+      {
+        competencia: prevComp1,
+        totalBancos: 4100,
+        totalCaixinhas: 57900,
+        totalDividas: 0,
+        contasPendentes: 750,
+        patrimonioLiquido: 61250,
+        updatedAt: `${prevComp1}-28T20:00:00.000Z`,
+      },
+      buildPatrimonySnapshot({
+        competencia: comp,
+        bancos: [
+          {
+            id: 'b_demo_nubank',
+            nome: 'Nubank',
+            tipo: 'Conta Digital',
+            saldo: 3450,
+            rendeJuros: true,
+            pctCDI: 100,
+          },
+          {
+            id: 'b_demo_itau',
+            nome: 'Itaú Unibanco',
+            tipo: 'Conta Corrente',
+            saldo: 1280.5,
+            rendeJuros: false,
+            pctCDI: 0,
+          },
+        ],
+        caixinhas: [
+          {
+            id: 'cx_demo_emergencia',
+            nome: 'Reserva de Emergência',
+            saldo: 14500,
+            aporteMensal: 600,
+            meta: 18000,
+            tipo: 'emergencia',
+            instituicao: 'Nubank',
+            pctCDI: 100,
+          },
+          {
+            id: 'cx_demo_viagem',
+            nome: 'Viagem Férias Nordeste',
+            saldo: 3200,
+            aporteMensal: 350,
+            meta: 6000,
+            tipo: 'viagem',
+            instituicao: 'Nubank',
+            pctCDI: 100,
+          },
+          {
+            id: 'cx_demo_fire',
+            nome: 'Aposentadoria FIRE',
+            saldo: 42000,
+            aporteMensal: 800,
+            meta: 900000,
+            tipo: 'aposentadoria',
+            instituicao: 'Itaú Unibanco',
+            pctCDI: 105,
+          },
+        ],
+        dividas: [],
+        despesasMes: [
+          {
+            id: `d_demo_${comp.replace('-', '')}_4`,
+            moldeId: 'm_demo_luz',
+            descricao: 'Energia Elétrica',
+            valor: 195.4,
+            diaVencimento: 15,
+            paga: false,
+            categoria: 'Utilidades',
+            dataPagamento: null,
+            contaOrigem: null,
+          },
+          {
+            id: `d_demo_${comp.replace('-', '')}_5`,
+            moldeId: 'm_demo_net',
+            descricao: 'Internet Fibra 600Mb',
+            valor: 119.9,
+            diaVencimento: 20,
+            paga: false,
+            categoria: 'Conectividade',
+            dataPagamento: null,
+            contaOrigem: null,
+          },
+          {
+            id: `d_demo_${comp.replace('-', '')}_6`,
+            moldeId: null,
+            descricao: 'Restaurante & Cinema',
+            valor: 210,
+            diaVencimento: 25,
+            paga: false,
+            categoria: 'Lazer',
+            dataPagamento: null,
+            contaOrigem: null,
+          },
+          {
+            id: `d_demo_${comp.replace('-', '')}_7`,
+            moldeId: null,
+            descricao: 'Combustível & Mobilidade',
+            valor: 280,
+            diaVencimento: 28,
+            paga: false,
+            categoria: 'Transporte',
+            dataPagamento: null,
+            contaOrigem: null,
+          },
+        ],
+        updatedAt: `${comp}-14T16:40:00.000Z`,
+      }),
+    ],
     configPagamento: {
       tipo: 'quintoDiaUtil',
       diaFixo: 5,
@@ -1358,6 +1554,7 @@ export function createDemoSampleState(competencia?: string): AppState {
       taxaCdiAnual: 10.75,
       swrAnualPct: 4.0,
       jurosReaisAnualPct: 5.0,
+      jornadaHorasMensais: 220,
     },
   };
 }

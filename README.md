@@ -25,7 +25,7 @@
 
 ## 🧩 Ferramentas e Módulos do FinTrack
 
-O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a **7ª aba opcional de Impostos & Reforma Tributária — RTC**), uma central de **Diagnóstico Técnico**, **Command Palette (`Ctrl + K`)** e **Modo Privacidade (`P`)**:
+O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a **7ª aba opcional de Impostos & Reforma Tributária — RTC**), uma central de **Diagnóstico Técnico**, **Command Palette (`Ctrl + K`)**, **Guia de Atalhos (`?`)** e **Modo Privacidade (`P`)**:
 
 ### 1. 📊 Visão Geral (Cockpit Executivo, Assistente de Bolso & Orçamento 50/30/20)
 - **KPIs em Tempo Real**: Saldo Livre Real (bancos menos contas pendentes), Patrimônio Líquido Consolidado, Cobertura de Reserva (em meses) e **Teto Antifrágil da Diária Segura** até o próximo pagamento.
@@ -36,7 +36,9 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 
 ### 2. 🏦 Bancos & Custódia de Liquidez
 - **Gestão Multi-Contas (CRUD Inline)**: Contas digitais, correntes, investimentos e dinheiro físico, com edição inline de instituição, modalidade, saldo e remuneração em **% do CDI** (conversão composta exata $(1+i)^{1/12}-1$ com desconto regressivo de IR).
-- **Extrato de Movimentações Recentes**: Histórico auditável local (até 500 registros) de pagamentos, estornos, salários, receitas extras, Pix e aportes/resgates em caixinhas, com filtros por direção.
+- **Extrato de Movimentações Recentes**: Histórico auditável local (até 500 registros) de pagamentos, estornos, salários, receitas extras, Pix e aportes/resgates em caixinhas, com filtros por direção, busca por descrição, filtro por conta e paginação.
+- **Importar Extrato ou Fatura (OFX / CSV)**: leitura 100% offline de extratos de conta e de faturas de cartão (até 2 MB e 500 lançamentos por arquivo), com categoria sugerida, revisão de possíveis duplicatas e de categoria antes de confirmar, ajuste de saldo opcional e desfazer. Sem o ajuste de saldo o lançamento entra sem conta vinculada, então excluir, desfazer ou editar não mexe no saldo.
+- **Relatório do Mês para Impressão**: versão limpa em A4, com os valores ocultos quando o Modo Privacidade está ativo.
 - **Transferências Internas (Pix)** e edição instantânea de saldos com suporte a desfazer (`Undo`).
 
 ### 3. 🎯 Caixinhas, Metas & Planejamento FIRE
@@ -46,6 +48,7 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 ### 4. 💼 Contracheque CLT & Calculadora Anti-Impulso
 - **Folha de Pagamento Editável & Trava de Salário**: Proventos, descontos, histórico mensal de holerites, distribuição direta do salário líquido para conta + caixinhas e **trava/alerta visual de salário já creditado na competência** contra duplicidade acidental.
 - **Cálculo Oficial Automático 2026 (1 Clique)**: Tabelas progressivas oficiais de **INSS e IRRF 2026 (Lei 15.270/2025)** com suporte a dependentes (`calculateOfficialPayrollTaxes`).
+- **Simulador CLT 2026: 13º e Férias**: estima o 13º proporcional aos meses trabalhados (1ª e 2ª parcela) e as férias com 1/3 constitucional, com a opção de vender 10 dias (abono pecuniário sem tributação), e lança o resultado como receita prevista da competência, com desfazer.
 - **Calculadora Anti-Impulso ("Horas de Vida")**: Converte o preço de qualquer compra em horas/dias reais de trabalho líquido antes de decidir gastar.
 
 ### 5. 💳 Cartões de Crédito & Simulador À Vista vs. Parcelado
@@ -55,7 +58,9 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 
 ### 6. 🧾 Despesas, Limites por Categoria & Quitador de Dívidas
 - **Molde de Contas Recorrentes, Parcelas Multi-Mês, Busca/Filtros & CRUD Inline**: Clona despesas fixas automaticamente por competência, suporta **parcelamento multi-mês (1x a 48x)** distribuído automaticamente nas competências futuras, **busca textual, filtros de status/categoria, badges de vencimento (Vencida / Vence em breve / Paga)**, edição inline de lançamentos e quitação/estorno contábil simétrico.
-- **Receitas Avulsas**: Controle mensal de entradas extras (freelances, bônus, reembolsos) com marcação de recebimento e reconciliação no fluxo de caixa.
+- **Receitas Avulsas**: Controle mensal de entradas extras (freelances, bônus, reembolsos) com marcação de recebimento e reconciliação no fluxo de caixa: receber, cancelar o recebimento ou excluir ajusta o saldo da conta de destino em centavos exatos.
+- **Ações em Lote**: selecione vários lançamentos para quitar em uma conta, recategorizar ou remover, com um único desfazer que restaura tudo de uma vez.
+- **Fluxo Futuro: Parcelas, Recorrentes & Liquidez**: projeção dos próximos meses a partir da liquidez atual, somando a renda esperada e descontando o que já está lançado, os moldes recorrentes, as parcelas restantes e os aportes planejados.
 - **Limites por Categoria**: teto mensal para qualquer categoria de despesa, comparado aos lançamentos reais do mês, com cadência semanal, quinzenal, mensal ou de fim de semana; avisa na hora quando um gasto faz a categoria estourar, e os envelopes fixos antigos são migrados automaticamente.
 - **Simulador de Quitação de Dívidas (*Avalanche* vs. *Bola de Neve*) com Edição Inline**: Compara matematicamente *Avalanche* (maior taxa de juros) contra *Bola de Neve* (menor saldo), exibindo prazo total, ordem de quitação, economia de juros e **edição inline de dívidas** com validação defensiva.
 - **Command Palette (`Ctrl + K`)**: Lançamento rápido por linguagem natural (ex.: `"almoço 45,90 pix"`).
@@ -70,7 +75,8 @@ O **FinTrack** organiza sua vida financeira em **6 abas operacionais** (mais a *
 ### 8. 🔒 Privacidade & Blindagem Zero-Knowledge
 - **Cofre Zero-Knowledge AES-256-GCM (Ativo na v4 React)**: Cifragem em repouso no `localStorage` via WebCrypto API (PBKDF2-HMAC-SHA256 com 600.000 iterações, chaves `extractable: false`, Recovery Key de 120 bits e auto-lock por inatividade), com exportação/importação `.vault` interoperável com a versão v3.4 (`public/app.html`).
 - **PWA Offline-First Blindado**: Instalável offline via Service Worker + Manifesto, protegido por **Content Security Policy (CSP)** estrita (`connect-src 'self' http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'`) — bloqueio total a domínios externos e **zero fontes externas**.
-- **Modo Privacidade (atalho `P`)**: Borra todos os valores monetários com desfoque óptico (`Quick-Peek` ao passar o mouse).
+- **Modo Privacidade (atalho `P`)**: Borra todos os valores monetários com desfoque óptico (`Quick-Peek` ao passar o mouse) e troca por "valor oculto" os valores nos rótulos lidos por leitores de tela (gráficos e botões).
+- **Diagnóstico Técnico ao Vivo**: uso do armazenamento local e auditoria de integridade dos dados (contas com saldo negativo, contas vencidas, vínculos ausentes, moldes duplicados, backup desatualizado, cofre desativado, receitas pendentes, saldo sem rendimento), com atalhos para corrigir cada ponto.
 - **Backups Seguros**: Exportação/importação `.json`, `.csv` e `.vault` com proteção contra **Prototype Pollution** e **CSV Formula Injection (CWE-1236)**.
 
 ---
@@ -119,7 +125,7 @@ O **FinTrack** é uma aplicação de planejamento financeiro e gestão patrimoni
 
 ## System Verification
 
-- Run: `npm test` (101 testes unitários TS: 57 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath`)
+- Run: `npm test` (123 testes unitários TS: 67 `financeMath` + 5 `navigation` + 5 `monthlyComparison` + 16 `cryptoVault` + 18 `taxRtcMath` + 8 `statementImport` + 4 `diagnostics`)
 - Typecheck: `npm run lint` (`tsc --noEmit` em modo `strict`)
 - Build & Standalone Bundle: `npm run build`
 - Legacy & Integration Suite:
@@ -145,7 +151,7 @@ npm run dev
 # 3. Verificação de tipos TypeScript
 npm run lint
 
-# 4. Executar os 101 testes unitários TS (57 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath)
+# 4. Executar os 123 testes unitários TS (67 financeMath + 5 navigation + 5 monthlyComparison + 16 cryptoVault + 18 taxRtcMath + 8 statementImport + 4 diagnostics)
 npm test
 
 # 5. Build de produção e geração do standalone (saída em dist/ e ./app.html)
@@ -188,6 +194,25 @@ Fechamento do ciclo do cartão e orçamento por categoria, sem novo dado manual 
 **Validação da onda:** tudo o que o CI roda (`npm run lint`, 101 testes unitários, `tests/audit.js`, `tests/backup_structure.test.js`, `tests/financial_math.test.js`, `npm audit`, `npm run build` e `tests/verify_theme_css.test.js`), mais os smoke tests do build e a suíte e2e Playwright: 190 testes, 190 passando. A `DESKTOP-08` tinha ficado para trás do conteúdo: o teto de altura da aba Hoje (3000 px) foi definido antes de a aba ganhar as seções "Projeção" e "Próximos pagamentos", e passou a 3300 px. O CI roda a suíte e2e em um job informativo, que não bloqueia a publicação; localmente o comando é `npm run test:e2e`.
 
 **Revisão independente:** a onda foi revisada por um revisor de segurança (aprovou, com dois avisos) e por um revisor de acessibilidade (reprovou com três vetos: contraste de 4,33:1 no texto de limite estourado, foco perdido ao pagar fatura e foco perdido ao remover limite). Os vetos, os avisos de segurança (valores sem teto) e a correção da fatura nasceram de testes que falhavam antes de cada correção e passam depois dela.
+
+## 📥 Onda 3 — Extrato, Lote e Fechamento do Mês
+
+O que antes era lançamento por lançamento passa a aceitar o arquivo do banco e a agir em vários registros de uma vez:
+
+1. **Importar extrato ou fatura (OFX / CSV)** — leitura local, até 2 MB e 500 linhas, com sugestão de categoria, marcação de duplicatas (com o motivo ao lado do selo), destino em conta ou cartão e ajuste de saldo opcional. Lançamento importado só fica vinculado à conta quando o saldo é ajustado; sem isso, excluir, desfazer ou editar não mexe no saldo, porque nada foi debitado. Um lote que lota o extrato avisa quantas movimentações antigas saíram.
+2. **Extrato de movimentações** — busca, filtro por conta e paginação, mais um relatório do mês para impressão (valores ocultos se o Modo Privacidade estiver ligado).
+3. **Ações em lote em Despesas** — quitar em uma conta, recategorizar e remover. A remoção pede confirmação. Quando a barra sai da tela, o foco vai para o título da aba.
+4. **Fluxo futuro e patrimônio** — projeção dos meses seguintes a partir da liquidez atual, e um ponto de patrimônio por mês que também volta com o Desfazer.
+5. **Simulador CLT 2026 e guia de atalhos** — 13º e férias com abono, lançáveis como receita prevista; a tecla `?` abre o guia de atalhos.
+6. **Diagnóstico ao vivo** — uso do armazenamento e auditoria de integridade. Se o navegador não deixar ler o armazenamento, o painel diz que não mediu em vez de mostrar "estável".
+
+**Compatibilidade dos dados:** o estado ganhou `historicoPatrimonio` e `configuracoes.jornadaHorasMensais`. Estados e backups antigos abrem normalmente. Uma versão anterior a esta onda, ao abrir um estado gravado por ela, descarta esses dois campos.
+
+**Validação da onda:** tudo o que o CI roda (124 testes unitários: 67 `financeMath`, 5 `navigation`, 5 `monthlyComparison`, 16 `cryptoVault`, 18 `taxRtcMath`, 8 `statementImport`, 4 `diagnostics`), mais os smoke tests e a suíte e2e Playwright: 217 testes em seis tamanhos de tela. Contraste medido no navegador no build final, nos dois temas: nenhum texto dos componentes novos abaixo de 4,5:1 (menor: 4,53).
+
+**Revisão independente:** a onda passou por duas rodadas com um revisor de segurança e um de acessibilidade. Na primeira os dois reprovaram. Segurança: o seletor de conta do importador mostrava o saldo real com o Modo Privacidade ligado. Acessibilidade: o grupo Conta/Cartão não respondia às setas, o foco caía no `body` após ações em lote e exclusão, o motivo da duplicata só existia como tooltip e cerca de 40 controles novos tinham 44 px em vez de 48 px no celular. Corrigidos, junto com os avisos: parser que transformava `1,234,56` em R$ 1,23, extrato registrando estorno sem conta, valores ambíguos e rótulos pouco claros. Na revalidação os dois aprovaram, e o revisor de segurança achou um erro na correção anterior: o aviso de extrato lotado superestimava as movimentações perdidas. Também corrigido (`REV-11`). Depois da aprovação, a edição inline de despesa e dívida passou a apontar o campo que causou o erro (`REV-12`), e os dois revisores aprovaram esses ajustes em nova rodada. Cada correção tem um teste que falhava antes dela (`REV-01` a `REV-12`, `IMPORT-01`, unitários 8 e 9). Os dois revisores aprovaram igualmente o commit `0fa31be` da onda 2, que estava sem revalidação. Não foi acatado o aviso de aceitar backups parciais só com `configuracoes`: o reconhecedor estreito é o que impede importar por engano um JSON de outro app, e o revisor concordou.
+
+**Dependências:** o Vite foi de 8.3.4 para 8.3.8 por causa de um aviso crítico publicado em dezembro de 2026 (servidor de desenvolvimento exposto à rede). O servidor do projeto só escuta em `127.0.0.1`, e o build publicado não inclui o servidor, mas o CI roda `npm audit`.
 
 ---
 

@@ -920,6 +920,158 @@ export function calculateOfficialPayrollTaxes(
   };
 }
 
+/**
+ * Estima o 13º salário CLT (regras oficiais 2026 — Lei 15.270/2025):
+ * 1ª parcela sem descontos (50% do bruto proporcional) e 2ª parcela com INSS e IRRF.
+ */
+export function calculateThirteenthSalary2026(params: {
+  grossSalary: number;
+  monthsWorked?: number;
+  dependents?: number;
+}): {
+  grossProportional: number;
+  firstInstallment: number;
+  inss: number;
+  irrf: number;
+  secondInstallment: number;
+  totalNet: number;
+  monthsWorked: number;
+} {
+  const rawMonths = Number(params.monthsWorked);
+  const monthsWorked = Number.isFinite(rawMonths)
+    ? Math.max(1, Math.min(12, Math.trunc(rawMonths)))
+    : 12;
+  const rawDeps = Number(params.dependents);
+  const safeDependents = Number.isFinite(rawDeps)
+    ? Math.max(0, Math.min(20, Math.trunc(rawDeps)))
+    : 0;
+
+  const gross = Number(params.grossSalary);
+  if (!Number.isFinite(gross) || gross <= 0 || gross > MAX_SAFE_MONEY) {
+    return {
+      grossProportional: 0,
+      firstInstallment: 0,
+      inss: 0,
+      irrf: 0,
+      secondInstallment: 0,
+      totalNet: 0,
+      monthsWorked,
+    };
+  }
+
+  const grossProportional = fromCents(Math.round((toCents(gross) * monthsWorked) / 12));
+  const firstInstallment = fromCents(Math.round(toCents(grossProportional) / 2));
+  const taxes = calculateOfficialPayrollTaxes(grossProportional, safeDependents);
+  const totalNet = Math.max(0, subMoney(grossProportional, addMoney(taxes.inss, taxes.irrf)));
+  const secondInstallment = Math.max(0, subMoney(totalNet, firstInstallment));
+
+  return {
+    grossProportional,
+    firstInstallment,
+    inss: taxes.inss,
+    irrf: taxes.irrf,
+    secondInstallment,
+    totalNet,
+    monthsWorked,
+  };
+}
+
+/**
+ * Estima férias CLT (+ 1/3 constitucional) com opção de venda de 10 dias
+ * (abono pecuniário + 1/3 do abono isentos de INSS e IRRF, incidindo INSS/IRRF 2026 no gozo).
+ */
+export function calculateVacation2026(params: {
+  grossSalary: number;
+  vacationDays?: number;
+  sellTenDays?: boolean;
+  dependents?: number;
+}): {
+  baseVacationGross: number;
+  constitutionalThird: number;
+  taxableGross: number;
+  inss: number;
+  irrf: number;
+  vacationNetBeforeAbono: number;
+  abonoPecuniario: number;
+  abonoThird: number;
+  abonoTotalTaxFree: number;
+  totalNet: number;
+  vacationDays: number;
+  soldDays: number;
+} {
+  const sellTenDays = Boolean(params.sellTenDays);
+  const maxDays = sellTenDays ? 20 : 30;
+  const rawDays = Number(params.vacationDays);
+  const vacationDays = Number.isFinite(rawDays)
+    ? Math.max(10, Math.min(maxDays, Math.trunc(rawDays)))
+    : maxDays;
+  const soldDays = sellTenDays ? 10 : 0;
+
+  const rawDeps = Number(params.dependents);
+  const safeDependents = Number.isFinite(rawDeps)
+    ? Math.max(0, Math.min(20, Math.trunc(rawDeps)))
+    : 0;
+
+  const gross = Number(params.grossSalary);
+  if (!Number.isFinite(gross) || gross <= 0 || gross > MAX_SAFE_MONEY) {
+    return {
+      baseVacationGross: 0,
+      constitutionalThird: 0,
+      taxableGross: 0,
+      inss: 0,
+      irrf: 0,
+      vacationNetBeforeAbono: 0,
+      abonoPecuniario: 0,
+      abonoThird: 0,
+      abonoTotalTaxFree: 0,
+      totalNet: 0,
+      vacationDays,
+      soldDays,
+    };
+  }
+
+  const grossCents = toCents(gross);
+  const baseVacationCents = Math.round((grossCents * vacationDays) / 30);
+  const thirdCents = Math.round(baseVacationCents / 3);
+  const baseVacationGross = fromCents(baseVacationCents);
+  const constitutionalThird = fromCents(thirdCents);
+  const taxableGross = fromCents(baseVacationCents + thirdCents);
+
+  const taxes = calculateOfficialPayrollTaxes(taxableGross, safeDependents);
+  const vacationNetBeforeAbono = Math.max(
+    0,
+    subMoney(taxableGross, addMoney(taxes.inss, taxes.irrf))
+  );
+
+  let abonoPecuniario = 0;
+  let abonoThird = 0;
+  let abonoTotalTaxFree = 0;
+  if (sellTenDays) {
+    const abonoCents = Math.round((grossCents * 10) / 30);
+    const abonoThirdCents = Math.round(abonoCents / 3);
+    abonoPecuniario = fromCents(abonoCents);
+    abonoThird = fromCents(abonoThirdCents);
+    abonoTotalTaxFree = fromCents(abonoCents + abonoThirdCents);
+  }
+
+  const totalNet = addMoney(vacationNetBeforeAbono, abonoTotalTaxFree);
+
+  return {
+    baseVacationGross,
+    constitutionalThird,
+    taxableGross,
+    inss: taxes.inss,
+    irrf: taxes.irrf,
+    vacationNetBeforeAbono,
+    abonoPecuniario,
+    abonoThird,
+    abonoTotalTaxFree,
+    totalNet,
+    vacationDays,
+    soldDays,
+  };
+}
+
 const QUICK_EXPENSE_CATEGORY_RULES: Array<{ pattern: RegExp; category: ExpenseItem['categoria'] }> = [
   { pattern: /mercado|almoco|almoço|jantar|lanche|restaurante|padaria|ifood|cafe|café|comida|feira|supermercado/i, category: 'Alimentação' },
   { pattern: /uber|99|gasolina|combustivel|combustível|onibus|ônibus|metro|metrô|estacionamento|pedagio/i, category: 'Transporte' },
@@ -931,9 +1083,10 @@ const QUICK_EXPENSE_CATEGORY_RULES: Array<{ pattern: RegExp; category: ExpenseIt
   { pattern: /netflix|spotify|assinatura|prime|youtube/i, category: 'Assinaturas' },
   { pattern: /curso|faculdade|escola|livro|livros|mensalidade|educacao|educação|aula|udemy|alura/i, category: 'Educação' },
   { pattern: /imprevisto|emergencia|emergência|multa|conserto|reparo|guincho|chaveiro/i, category: 'Imprevisto' },
+  { pattern: /imposto|darf|das\b|irpf|ipva|tributo|iss\b|icms|inss|receita federal/i, category: 'Impostos' },
 ];
 
-function classifyQuickExpenseCategory(description: string): ExpenseItem['categoria'] {
+export function classifyQuickExpenseCategory(description: string): ExpenseItem['categoria'] {
   const matched = QUICK_EXPENSE_CATEGORY_RULES.find((r) => r.pattern.test(description));
   return matched ? matched.category : 'Outros';
 }
@@ -1193,7 +1346,8 @@ export function calculateMonthPaceProjection(params: {
   const dailyPaceCents = daysElapsed > 0 ? spentCents / daysElapsed : 0;
   const projectedVariableCents = dailyPaceCents * daysRemaining;
   const projectedTotalCents = spentCents + pendingCents + projectedVariableCents;
-  const endBalanceCents = banksCents - projectedTotalCents;
+  // totalBanks já reflete spentToDate pago; abater spentToDate de novo duplicaria a saída
+  const endBalanceCents = banksCents - (pendingCents + projectedVariableCents);
   const budgetUsagePct =
     budgetCents > 0 ? Math.round((projectedTotalCents / budgetCents) * 1000) / 10 : 0;
 
@@ -1416,6 +1570,139 @@ export function deleteExpenseFromList(
 
   const nextDespesas = despesas.filter((d) => d.id !== expenseId);
   return { bancos: nextBancos, despesas: nextDespesas, target };
+}
+
+/**
+ * Quita em lote despesas pendentes selecionadas, debitando a conta escolhida uma única vez em centavos.
+ */
+export function payExpensesBatchInList(
+  bancos: BankAccount[],
+  despesas: ExpenseItem[],
+  expenseIds: string[],
+  bankId: string | null,
+  paidOnIso: string
+): {
+  bancos: BankAccount[];
+  despesas: ExpenseItem[];
+  paidItems: ExpenseItem[];
+  paidTotal: number;
+} {
+  const idSet = new Set(Array.isArray(expenseIds) ? expenseIds : []);
+  if (idSet.size === 0) {
+    return { bancos, despesas, paidItems: [], paidTotal: 0 };
+  }
+
+  const bank = bankId ? bancos.find((b) => b.id === bankId) ?? null : null;
+  const origin = { contaOrigem: bank ? bank.nome : null, contaOrigemId: bank ? bank.id : null };
+  const paidItems: ExpenseItem[] = [];
+  let totalCents = 0;
+
+  const nextDespesas = despesas.map((d) => {
+    if (!idSet.has(d.id) || d.paga) return d;
+    totalCents += Math.max(0, toCents(d.valor));
+    const paidItem: ExpenseItem = {
+      ...d,
+      paga: true,
+      dataPagamento: paidOnIso,
+      ...origin,
+    };
+    paidItems.push(paidItem);
+    return paidItem;
+  });
+
+  if (paidItems.length === 0) {
+    return { bancos, despesas, paidItems: [], paidTotal: 0 };
+  }
+
+  const paidTotal = fromCents(totalCents);
+  const nextBancos =
+    bank && totalCents > 0
+      ? bancos.map((b) =>
+          b.id === bank.id ? { ...b, saldo: applyExpensePaymentToAccount(b.saldo, paidTotal) } : b
+        )
+      : bancos;
+
+  return { bancos: nextBancos, despesas: nextDespesas, paidItems, paidTotal };
+}
+
+/**
+ * Reclassifica em lote a categoria e a natureza (50/30/20) das despesas selecionadas.
+ */
+export function updateExpensesCategoryBatchInList(
+  despesas: ExpenseItem[],
+  expenseIds: string[],
+  categoria: ExpenseItem['categoria']
+): { despesas: ExpenseItem[]; updatedCount: number } {
+  const idSet = new Set(Array.isArray(expenseIds) ? expenseIds : []);
+  if (idSet.size === 0 || !categoria) {
+    return { despesas, updatedCount: 0 };
+  }
+
+  const natureza: 'essencial' | 'estilo_vida' = isEssentialCategory(categoria)
+    ? 'essencial'
+    : 'estilo_vida';
+  let updatedCount = 0;
+
+  const nextDespesas = despesas.map((d) => {
+    if (!idSet.has(d.id) || d.categoria === categoria) return d;
+    updatedCount += 1;
+    return { ...d, categoria, natureza };
+  });
+
+  return {
+    despesas: updatedCount > 0 ? nextDespesas : despesas,
+    updatedCount,
+  };
+}
+
+/**
+ * Exclui em lote as despesas selecionadas e estorna automaticamente os itens pagos para suas contas de origem.
+ */
+export function deleteExpensesBatchFromList(
+  bancos: BankAccount[],
+  despesas: ExpenseItem[],
+  expenseIds: string[]
+): {
+  bancos: BankAccount[];
+  despesas: ExpenseItem[];
+  removedItems: ExpenseItem[];
+  refundedTotal: number;
+} {
+  const idSet = new Set(Array.isArray(expenseIds) ? expenseIds : []);
+  if (idSet.size === 0) {
+    return { bancos, despesas, removedItems: [], refundedTotal: 0 };
+  }
+
+  const removedItems: ExpenseItem[] = [];
+  const nextDespesas: ExpenseItem[] = [];
+  let nextBancos = bancos;
+  let refundedCents = 0;
+
+  for (const d of despesas) {
+    if (!idSet.has(d.id)) {
+      nextDespesas.push(d);
+      continue;
+    }
+    removedItems.push(d);
+    if (d.paga) {
+      refundedCents += Math.max(0, toCents(d.valor));
+      nextBancos = updateExpenseOriginBank(nextBancos, d, (b) => ({
+        ...b,
+        saldo: refundExpensePaymentToAccount(b.saldo, d.valor),
+      }));
+    }
+  }
+
+  if (removedItems.length === 0) {
+    return { bancos, despesas, removedItems: [], refundedTotal: 0 };
+  }
+
+  return {
+    bancos: nextBancos,
+    despesas: nextDespesas,
+    removedItems,
+    refundedTotal: fromCents(refundedCents),
+  };
 }
 
 export function syncTemplatesToMonth(
@@ -1958,4 +2245,501 @@ export function evaluatePocketPurchase(params: {
     status,
     recomendacao,
   };
+}
+
+/** Padrão HTML5/RegExp para valores decimais pt-BR positivos com separador de milhar opcional. */
+export const BR_DECIMAL_PATTERN = '(?:\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?|\\d+(?:[.,]\\d+)?)';
+
+/** Padrão HTML5/RegExp para valores decimais pt-BR com sinal negativo opcional. */
+export const BR_SIGNED_DECIMAL_PATTERN = '-?(?:\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?|\\d+(?:[.,]\\d+)?)';
+
+export function addExtraIncomeWithBank(
+  bancos: BankAccount[],
+  receitasMes: ExtraIncomeItem[],
+  income: ExtraIncomeItem
+): { bancos: BankAccount[]; receitas: ExtraIncomeItem[]; added: ExtraIncomeItem | null } {
+  const safeList = Array.isArray(receitasMes) ? receitasMes : [];
+  const safeBancos = Array.isArray(bancos) ? bancos : [];
+  if (!income || typeof income.descricao !== 'string' || !income.descricao.trim()) {
+    return { bancos: safeBancos, receitas: safeList, added: null };
+  }
+  const rawVal = Number(income.valor);
+  if (!Number.isFinite(rawVal) || rawVal <= 0 || rawVal > MAX_SAFE_MONEY) {
+    return { bancos: safeBancos, receitas: safeList, added: null };
+  }
+  const safeValor = fromCents(Math.max(0, toCents(rawVal)));
+  if (safeValor <= 0 || safeValor > MAX_SAFE_MONEY) {
+    return { bancos: safeBancos, receitas: safeList, added: null };
+  }
+
+  const targetBank = income.contaDestinoId
+    ? safeBancos.find((b) => b.id === income.contaDestinoId) || null
+    : null;
+
+  const added: ExtraIncomeItem = {
+    ...income,
+    descricao: income.descricao.trim(),
+    valor: safeValor,
+    contaDestinoId: targetBank ? targetBank.id : null,
+  };
+
+  const nextBancos =
+    added.recebida && targetBank
+      ? safeBancos.map((b) =>
+          b.id === targetBank.id
+            ? {
+                ...b,
+                saldo: Math.min(MAX_SAFE_MONEY, refundExpensePaymentToAccount(b.saldo, safeValor)),
+              }
+            : b
+        )
+      : safeBancos;
+
+  return {
+    bancos: nextBancos,
+    receitas: [...safeList, added],
+    added,
+  };
+}
+
+export function toggleExtraIncomeWithBank(
+  bancos: BankAccount[],
+  receitasMes: ExtraIncomeItem[],
+  incomeId: string,
+  bankIdOverride?: string | null
+): {
+  bancos: BankAccount[];
+  receitas: ExtraIncomeItem[];
+  target: ExtraIncomeItem | null;
+  bankUsed: BankAccount | null;
+} {
+  const safeList = Array.isArray(receitasMes) ? receitasMes : [];
+  const safeBancos = Array.isArray(bancos) ? bancos : [];
+  const target = safeList.find((r) => r.id === incomeId) || null;
+  if (!target) {
+    return { bancos: safeBancos, receitas: safeList, target: null, bankUsed: null };
+  }
+
+  const nextRecebida = !target.recebida;
+  const resolvedBankId = nextRecebida
+    ? bankIdOverride !== undefined
+      ? bankIdOverride
+      : target.contaDestinoId ?? null
+    : target.contaDestinoId ?? null;
+  const bankUsed = resolvedBankId
+    ? safeBancos.find((b) => b.id === resolvedBankId) || null
+    : null;
+
+  const nextBancos = bankUsed
+    ? safeBancos.map((b) =>
+        b.id === bankUsed.id
+          ? {
+              ...b,
+              saldo: nextRecebida
+                ? Math.min(MAX_SAFE_MONEY, refundExpensePaymentToAccount(b.saldo, target.valor))
+                : applyExpensePaymentToAccount(b.saldo, target.valor),
+            }
+          : b
+      )
+    : safeBancos;
+
+  const nextReceitas = safeList.map((r) => {
+    if (r.id !== incomeId) return r;
+    if (nextRecebida) {
+      return {
+        ...r,
+        recebida: true,
+        contaDestinoId: bankUsed ? bankUsed.id : null,
+      };
+    }
+    return {
+      ...r,
+      recebida: false,
+    };
+  });
+
+  return {
+    bancos: nextBancos,
+    receitas: nextReceitas,
+    target,
+    bankUsed,
+  };
+}
+
+export function deleteExtraIncomeWithBank(
+  bancos: BankAccount[],
+  receitasMes: ExtraIncomeItem[],
+  incomeId: string
+): {
+  bancos: BankAccount[];
+  receitas: ExtraIncomeItem[];
+  target: ExtraIncomeItem | null;
+  bankRefunded: BankAccount | null;
+} {
+  const safeList = Array.isArray(receitasMes) ? receitasMes : [];
+  const safeBancos = Array.isArray(bancos) ? bancos : [];
+  const target = safeList.find((r) => r.id === incomeId) || null;
+  if (!target) {
+    return { bancos: safeBancos, receitas: safeList, target: null, bankRefunded: null };
+  }
+
+  const bankRefunded =
+    target.recebida && target.contaDestinoId
+      ? safeBancos.find((b) => b.id === target.contaDestinoId) || null
+      : null;
+
+  const nextBancos = bankRefunded
+    ? safeBancos.map((b) =>
+        b.id === bankRefunded.id
+          ? { ...b, saldo: applyExpensePaymentToAccount(b.saldo, target.valor) }
+          : b
+      )
+    : safeBancos;
+
+  return {
+    bancos: nextBancos,
+    receitas: safeList.filter((r) => r.id !== incomeId),
+    target,
+    bankRefunded,
+  };
+}
+
+export interface ExpenseUpdatePatch {
+  descricao?: string;
+  valor?: number;
+  diaVencimento?: number;
+  categoria?: ExpenseItem['categoria'];
+  natureza?: 'essencial' | 'estilo_vida';
+}
+
+export function updateExpenseInList(
+  bancos: BankAccount[],
+  despesas: ExpenseItem[],
+  expenseId: string,
+  patch: ExpenseUpdatePatch
+): {
+  bancos: BankAccount[];
+  despesas: ExpenseItem[];
+  previous: ExpenseItem | null;
+  updated: ExpenseItem | null;
+} {
+  const safeDespesas = Array.isArray(despesas) ? despesas : [];
+  const safeBancos = Array.isArray(bancos) ? bancos : [];
+  const previous = safeDespesas.find((d) => d.id === expenseId) || null;
+  if (!previous) {
+    return { bancos: safeBancos, despesas: safeDespesas, previous: null, updated: null };
+  }
+
+  if (patch.descricao !== undefined && (typeof patch.descricao !== 'string' || !patch.descricao.trim())) {
+    return { bancos: safeBancos, despesas: safeDespesas, previous: null, updated: null };
+  }
+
+  let nextValor = previous.valor;
+  if (patch.valor !== undefined) {
+    const rawVal = Number(patch.valor);
+    if (!Number.isFinite(rawVal) || rawVal < 0 || rawVal > MAX_SAFE_MONEY) {
+      return { bancos: safeBancos, despesas: safeDespesas, previous: null, updated: null };
+    }
+    nextValor = fromCents(Math.max(0, toCents(rawVal)));
+    if (nextValor > MAX_SAFE_MONEY) {
+      return { bancos: safeBancos, despesas: safeDespesas, previous: null, updated: null };
+    }
+  }
+
+  const nextDia =
+    patch.diaVencimento !== undefined
+      ? Math.max(1, Math.min(31, Math.trunc(Number(patch.diaVencimento) || previous.diaVencimento)))
+      : previous.diaVencimento;
+
+  const updated: ExpenseItem = {
+    ...previous,
+    ...(patch.descricao !== undefined ? { descricao: patch.descricao.trim() } : {}),
+    valor: nextValor,
+    diaVencimento: nextDia,
+    ...(patch.categoria !== undefined ? { categoria: patch.categoria } : {}),
+    ...(patch.natureza !== undefined ? { natureza: patch.natureza } : {}),
+  };
+
+  const diff = subMoney(updated.valor, previous.valor);
+  const nextBancos =
+    previous.paga && diff !== 0
+      ? updateExpenseOriginBank(safeBancos, previous, (b) => ({
+          ...b,
+          saldo: subMoney(b.saldo, diff),
+        }))
+      : safeBancos;
+
+  const nextDespesas = safeDespesas.map((d) => (d.id === expenseId ? updated : d));
+
+  return {
+    bancos: nextBancos,
+    despesas: nextDespesas,
+    previous,
+    updated,
+  };
+}
+
+export function deleteInstallmentGroupPending(
+  despesasPorMes: Record<string, ExpenseItem[]>,
+  grupoParcelamentoId: string,
+  fromCompetencia?: string
+): {
+  despesasPorMes: Record<string, ExpenseItem[]>;
+  removedCount: number;
+  removedItems: ExpenseItem[];
+} {
+  const safeMap = despesasPorMes && typeof despesasPorMes === 'object' ? despesasPorMes : {};
+  if (!grupoParcelamentoId) {
+    return { despesasPorMes: safeMap, removedCount: 0, removedItems: [] };
+  }
+
+  const removedItems: ExpenseItem[] = [];
+  const nextMap: Record<string, ExpenseItem[]> = { ...safeMap };
+
+  for (const [comp, list] of Object.entries(safeMap)) {
+    if (!Array.isArray(list)) continue;
+    if (fromCompetencia && comp < fromCompetencia) continue;
+
+    const kept: ExpenseItem[] = [];
+    for (const item of list) {
+      if (item && item.grupoParcelamentoId === grupoParcelamentoId && !item.paga) {
+        removedItems.push(item);
+      } else {
+        kept.push(item);
+      }
+    }
+    if (kept.length !== list.length) {
+      nextMap[comp] = kept;
+    }
+  }
+
+  return {
+    despesasPorMes: nextMap,
+    removedCount: removedItems.length,
+    removedItems,
+  };
+}
+
+export interface CashflowForecastMonth {
+  competencia: string;
+  mesLabel: string;
+  isCurrentMonth: boolean;
+  expectedIncome: number;
+  committedExpenses: number;
+  projectedRecurring: number;
+  installmentsTotal: number;
+  plannedGoalsContribution: number;
+  endingInstallments: string[];
+  netBalance: number;
+  projectedCumulativeLiquidity: number;
+}
+
+const PT_MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+export function calculateCashflowForecast(params: {
+  startCompetencia: string;
+  monthsCount?: number;
+  initialLiquidity: number;
+  monthlySalaryNet: number;
+  receitasPorMes: Record<string, ExtraIncomeItem[]>;
+  despesasPorMes: Record<string, ExpenseItem[]>;
+  recurringTemplates: RecurringExpenseTemplate[];
+  plannedGoalsContribution?: number;
+  currentMonthSalaryReceived?: boolean;
+}): CashflowForecastMonth[] {
+  const rawMonths = params.monthsCount === undefined ? 6 : Number(params.monthsCount);
+  const count = Number.isFinite(rawMonths) ? Math.max(1, Math.min(12, Math.trunc(rawMonths))) : 6;
+
+  const now = new Date();
+  const compMatch = /^(\d{4})-(\d{2})$/.exec(String(params.startCompetencia || '').trim());
+  const startYear = compMatch ? parseInt(compMatch[1], 10) : now.getFullYear();
+  const parsedMonth = compMatch ? parseInt(compMatch[2], 10) : now.getMonth() + 1;
+  const startMonth = parsedMonth >= 1 && parsedMonth <= 12 ? parsedMonth : now.getMonth() + 1;
+
+  const safeSalary = fromCents(Math.max(0, toCents(params.monthlySalaryNet)));
+  const safeGoals = fromCents(Math.max(0, toCents(params.plannedGoalsContribution ?? 0)));
+  let runningLiquidity = fromCents(toCents(params.initialLiquidity));
+
+  const activeTemplates = (params.recurringTemplates || []).filter((m) => m && m.ativa !== false);
+  const months: CashflowForecastMonth[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const totalMonths = startYear * 12 + (startMonth - 1) + i;
+    const year = Math.floor(totalMonths / 12);
+    const month = (totalMonths % 12) + 1;
+    const compKey = `${year}-${String(month).padStart(2, '0')}`;
+    const mesLabel = `${PT_MONTHS_SHORT[month - 1]}/${String(year).slice(-2)}`;
+    const isCurrentMonth = i === 0;
+
+    const list = Array.isArray(params.despesasPorMes?.[compKey]) ? params.despesasPorMes[compKey] : [];
+    const extras = Array.isArray(params.receitasPorMes?.[compKey]) ? params.receitasPorMes[compKey] : [];
+
+    const totalExtra = sumMonthlyExtraIncome(extras, false);
+    const unreceivedExtra = sumMoney(
+      extras
+        .filter((r) => r && !r.recebida && Number.isFinite(r.valor) && r.valor > 0)
+        .map((r) => r.valor)
+    );
+
+    const expectedIncome = addMoney(safeSalary, totalExtra);
+    const committedExpenses = sumMoney(list.map((d) => Math.max(0, Number(d?.valor) || 0)));
+    const unpaidExpenses = sumMoney(
+      list.filter((d) => d && !d.paga).map((d) => Math.max(0, Number(d.valor) || 0))
+    );
+
+    const missingTemplates = activeTemplates.filter(
+      (m) =>
+        !list.some(
+          (d) =>
+            d &&
+            (d.moldeId === m.id || d.descricao.toLowerCase() === m.descricao.toLowerCase())
+        )
+    );
+    const projectedRecurring = sumMoney(
+      missingTemplates.map((m) => Math.max(0, Number(m.valorPadrao) || 0))
+    );
+
+    const installmentsTotal = sumMoney(
+      list
+        .filter((d) => d && (d.totalParcelas ?? 0) > 1)
+        .map((d) => Math.max(0, Number(d.valor) || 0))
+    );
+
+    const endingInstallments = list
+      .filter(
+        (d) =>
+          d &&
+          d.parcelaAtual &&
+          d.totalParcelas &&
+          d.totalParcelas > 1 &&
+          d.parcelaAtual === d.totalParcelas
+      )
+      .map((d) => d.descricao.replace(/\s*\(\d+\/\d+\)$/, '').trim() || d.descricao);
+
+    const totalOutflow = addMoney(addMoney(committedExpenses, projectedRecurring), safeGoals);
+    const netBalance = subMoney(expectedIncome, totalOutflow);
+
+    const inflowRemaining =
+      isCurrentMonth && params.currentMonthSalaryReceived
+        ? unreceivedExtra
+        : addMoney(safeSalary, unreceivedExtra);
+    const outflowRemaining =
+      isCurrentMonth && params.currentMonthSalaryReceived
+        ? addMoney(unpaidExpenses, projectedRecurring)
+        : addMoney(addMoney(unpaidExpenses, projectedRecurring), safeGoals);
+
+    runningLiquidity = addMoney(runningLiquidity, subMoney(inflowRemaining, outflowRemaining));
+
+    months.push({
+      competencia: compKey,
+      mesLabel,
+      isCurrentMonth,
+      expectedIncome,
+      committedExpenses,
+      projectedRecurring,
+      installmentsTotal,
+      plannedGoalsContribution: safeGoals,
+      endingInstallments,
+      netBalance,
+      projectedCumulativeLiquidity: runningLiquidity,
+    });
+  }
+
+  return months;
+}
+
+export interface PatrimonySnapshot {
+  competencia: string;
+  totalBancos: number;
+  totalCaixinhas: number;
+  totalDividas: number;
+  contasPendentes: number;
+  patrimonioLiquido: number;
+  updatedAt: string;
+}
+
+const SNAPSHOT_COMP_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/**
+ * Monta o retrato patrimonial determinístico em centavos exatos para uma competência YYYY-MM.
+ */
+export function buildPatrimonySnapshot(params: {
+  competencia: string;
+  bancos: BankAccount[];
+  caixinhas: Caixinha[];
+  dividas: DebtItem[];
+  despesasMes: ExpenseItem[];
+  updatedAt?: string;
+}): PatrimonySnapshot {
+  const totalBancos = sumMoney((params.bancos || []).map((b) => Number(b?.saldo) || 0));
+  const totalCaixinhas = sumMoney(
+    (params.caixinhas || []).map((c) => Math.max(0, Number(c?.saldo) || 0))
+  );
+  const totalDividas = sumMoney(
+    (params.dividas || []).map((d) => Math.max(0, Number(d?.saldoDevedor) || 0))
+  );
+  const contasPendentes = sumMoney(
+    (params.despesasMes || [])
+      .filter((d) => d && !d.paga)
+      .map((d) => Math.max(0, Number(d?.valor) || 0))
+  );
+  const patrimonioLiquido = subMoney(
+    subMoney(addMoney(totalBancos, totalCaixinhas), contasPendentes),
+    totalDividas
+  );
+
+  return {
+    competencia: params.competencia,
+    totalBancos,
+    totalCaixinhas,
+    totalDividas,
+    contasPendentes,
+    patrimonioLiquido,
+    updatedAt:
+      typeof params.updatedAt === 'string' && params.updatedAt.trim().length > 0
+        ? params.updatedAt.trim()
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Compara os 5 indicadores monetários de dois snapshots ignorando o timestamp `updatedAt`.
+ */
+export function hasPatrimonySnapshotChanged(
+  existing: PatrimonySnapshot | undefined,
+  next: PatrimonySnapshot
+): boolean {
+  if (!existing) return true;
+  return (
+    toCents(existing.totalBancos) !== toCents(next.totalBancos) ||
+    toCents(existing.totalCaixinhas) !== toCents(next.totalCaixinhas) ||
+    toCents(existing.totalDividas) !== toCents(next.totalDividas) ||
+    toCents(existing.contasPendentes) !== toCents(next.contasPendentes) ||
+    toCents(existing.patrimonioLiquido) !== toCents(next.patrimonioLiquido)
+  );
+}
+
+/**
+ * Insere ou atualiza um snapshot mensal, ordena cronologicamente e limita ao teto seguro de meses.
+ */
+export function upsertPatrimonySnapshot(
+  history: PatrimonySnapshot[] | undefined,
+  snapshot: PatrimonySnapshot,
+  maxBuckets = 240
+): PatrimonySnapshot[] {
+  const safeLimit = Math.max(1, Math.min(240, Math.trunc(Number(maxBuckets) || 240)));
+  const byMonth = new Map<string, PatrimonySnapshot>();
+
+  for (const item of Array.isArray(history) ? history : []) {
+    if (item && typeof item.competencia === 'string' && SNAPSHOT_COMP_REGEX.test(item.competencia)) {
+      byMonth.set(item.competencia, item);
+    }
+  }
+  if (SNAPSHOT_COMP_REGEX.test(snapshot.competencia)) {
+    byMonth.set(snapshot.competencia, snapshot);
+  }
+
+  return Array.from(byMonth.values())
+    .sort((a, b) => a.competencia.localeCompare(b.competencia))
+    .slice(-safeLimit);
 }

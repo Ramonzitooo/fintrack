@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { StatementImportModal } from './StatementImportModal';
+import type { ImportedTransactionDraft } from '../utils/statementImport';
 import { AppState, fmtBRL, formatDayMonthFromIso, formatMonthYear, getLocalDateKey } from '../utils/storage';
 import {
+  BR_DECIMAL_PATTERN,
+  BR_SIGNED_DECIMAL_PATTERN,
   CardInvoiceSummary,
   CardPurchaseInput,
   ExpenseItem,
@@ -53,6 +57,8 @@ import {
   Wallet,
   Scale,
   ClipboardCheck,
+  Keyboard,
+  Printer,
 } from 'lucide-react';
 
 const formatarDiaMes = (date: Date) =>
@@ -99,7 +105,9 @@ export type ActiveModalType =
   | 'backup'
   | 'vaultSecurity'
   | 'cmdk'
-  | 'quickEditValue';
+  | 'quickEditValue'
+  | 'keyboardShortcuts'
+  | 'importStatement';
 
 export interface QuickEditConfig {
   title: string;
@@ -155,6 +163,7 @@ interface AppModalsProps {
     cartao?: CardPurchaseInput | null
   ) => void;
   expenseFormCard: { cardId: string; token: number } | null;
+  expensePrefillAmount?: number | null;
   onConfirmPayExpense: (expenseId: string, bankId: string | null) => void;
   payInvoiceTarget: {
     card: AppState['cartoes'][number];
@@ -179,7 +188,15 @@ interface AppModalsProps {
   onSavePaydayConfig: (tipo: 'quintoDiaUtil' | 'diaFixo' | 'dataExata', diaFixo: number, dataExata: string | null) => void;
   onExportJSON: () => void | Promise<void>;
   onExportCSV: () => void;
+  onPrintReport?: () => void;
   onImportJSON: (file: File) => void;
+  onConfirmImportStatement?: (payload: {
+    items: ImportedTransactionDraft[];
+    targetType: 'bank' | 'card';
+    targetBankId: string | null;
+    targetCardId: string | null;
+    adjustBankBalance: boolean;
+  }) => void;
   onResetFactory: () => void;
   vaultActive: boolean;
   vaultConfig: VaultSessionConfig;
@@ -216,6 +233,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
   onSaveCard,
   onSaveNewExpense,
   expenseFormCard,
+  expensePrefillAmount,
   onConfirmPayExpense,
   payInvoiceTarget,
   onConfirmPayInvoice,
@@ -228,7 +246,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
   onSavePaydayConfig,
   onExportJSON,
   onExportCSV,
+  onPrintReport,
   onImportJSON,
+  onConfirmImportStatement,
   onResetFactory,
   vaultActive,
   vaultConfig,
@@ -515,7 +535,15 @@ export const AppModals: React.FC<AppModalsProps> = ({
 
     if (activeModal === 'newExpense') {
       setExpDesc('');
-      setExpVal('');
+      setExpVal(
+        expensePrefillAmount && expensePrefillAmount > 0
+          ? expensePrefillAmount.toLocaleString('pt-BR', {
+              useGrouping: false,
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })
+          : ''
+      );
       setExpValorError(null);
       setExpDia('15');
       setExpCat('Alimentação');
@@ -601,6 +629,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
     state.configPagamento,
     vaultConfig.autoLockMin,
     cxFire,
+    expensePrefillAmount,
   ]);
 
   useEffect(() => {
@@ -734,9 +763,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
     },
     {
       id: 'nav-expenses',
-      label: 'Ir para Despesas, Envelopes & Dívidas',
+      label: 'Ir para Despesas, Limites & Dívidas',
       group: 'Navegação',
-      keywords: 'despesas contas pagar envelopes receitas extras dividas avalanche bola de neve',
+      keywords: 'despesas contas pagar envelopes limites receitas extras dividas avalanche bola de neve',
       icon: Receipt,
       execute: () => {
         onNavigate('despesas');
@@ -835,6 +864,39 @@ export const AppModals: React.FC<AppModalsProps> = ({
       icon: Shield,
       execute: () => {
         onOpenModal('vaultSecurity');
+      },
+    },
+    {
+      id: 'act-print-report',
+      label: 'Imprimir ou Salvar Relatório do Mês (PDF)',
+      group: 'Dados & Demonstração',
+      keywords: 'imprimir pdf relatorio mensal exportar documento folha',
+      icon: Printer,
+      execute: () => {
+        onClose();
+        window.setTimeout(() => {
+          onPrintReport?.();
+        }, 180);
+      },
+    },
+    {
+      id: 'act-import-statement',
+      label: 'Importar Extrato / Fatura (OFX ou CSV)',
+      group: 'Dados & Demonstração',
+      keywords: 'importar extrato fatura ofx csv banco cartao nubank itau',
+      icon: Upload,
+      execute: () => {
+        onOpenModal('importStatement');
+      },
+    },
+    {
+      id: 'act-shortcuts',
+      label: 'Ver Atalhos de Teclado (?)',
+      group: 'Preferências & Segurança',
+      keywords: 'atalhos teclado shortcuts ajuda ? comandos navegacao',
+      icon: Keyboard,
+      execute: () => {
+        onOpenModal('keyboardShortcuts');
       },
     },
     {
@@ -989,7 +1051,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
             className={
               activeModal === 'newExpense'
                 ? 'apple-glass-sheet rounded-2xl w-full max-w-lg max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] flex flex-col overflow-hidden px-6 pt-3'
-                : 'apple-glass-sheet rounded-2xl w-full max-w-lg px-6 pb-6 pt-3 max-h-[90vh] overflow-y-auto space-y-4'
+                : activeModal === 'importStatement'
+                  ? 'apple-glass-sheet rounded-2xl w-full max-w-3xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] flex flex-col overflow-hidden px-6 pt-3'
+                  : 'apple-glass-sheet rounded-2xl w-full max-w-lg px-6 pb-6 pt-3 max-h-[90vh] overflow-y-auto space-y-4'
             }
           >
             {/* Apple WWDC §2 / §6: 1:1 Tactile Drag Handle with Momentum Projection & Rubber-banding */}
@@ -1040,8 +1104,14 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 id="quick-edit-input"
                 type="text"
                 inputMode="decimal"
-                pattern="-?[0-9]+([.,][0-9]+)?"
-                title="Informe um valor numérico, ex.: 1500,50 (saldos negativos são aceitos)"
+                pattern={
+                  quickEditConfig?.allowNegative ? BR_SIGNED_DECIMAL_PATTERN : BR_DECIMAL_PATTERN
+                }
+                title={
+                  quickEditConfig?.allowNegative
+                    ? 'Informe um valor numérico, ex.: 1500,50 (saldos negativos são aceitos)'
+                    : 'Informe um valor numérico não negativo, ex.: 1500,50'
+                }
                 autoComplete="off"
                 autoFocus
                 required
@@ -1251,7 +1321,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
 
             <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400">
               <span>Use ↑ ↓ para navegar e Enter para executar</span>
-              <span className="font-mono">Ctrl + K</span>
+              <span className="font-mono">Ctrl + K / ⌘K</span>
             </div>
           </div>
         )}
@@ -1321,12 +1391,12 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="bank-saldo"
                   type="text"
                   inputMode="decimal"
-                  pattern="-?[0-9]+([.,][0-9]+)?"
+                  pattern={BR_SIGNED_DECIMAL_PATTERN}
                   title="Informe o saldo inicial com vírgula ou ponto, ex.: 1500,50"
                   required
                   value={bankSaldo}
                   onChange={(e) => setBankSaldo(e.target.value)}
-                  placeholder="0.00"
+                  placeholder="0,00"
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
                 />
               </div>
@@ -1348,7 +1418,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     id="bank-pct-cdi"
                     type="text"
                     inputMode="decimal"
-                    pattern="[0-9]+([.,][0-9]+)?"
+                    pattern={BR_DECIMAL_PATTERN}
                     title="Informe o percentual do CDI, ex.: 100"
                     value={bankPctCdi}
                     onChange={(e) => setBankPctCdi(e.target.value)}
@@ -1419,11 +1489,12 @@ export const AppModals: React.FC<AppModalsProps> = ({
               <select
                 id="pix-orig"
                 value={pixOrig}
+                disabled={state.bancos.length < 2}
                 onChange={(e) => {
                   setPixOrig(e.target.value);
                   if (pixError) setPixError(null);
                 }}
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white disabled:opacity-60"
               >
                 {state.bancos.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1439,11 +1510,12 @@ export const AppModals: React.FC<AppModalsProps> = ({
               <select
                 id="pix-dest"
                 value={pixDest}
+                disabled={state.bancos.length < 2}
                 onChange={(e) => {
                   setPixDest(e.target.value);
                   if (pixError) setPixError(null);
                 }}
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white disabled:opacity-60"
               >
                 {state.bancos.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1452,6 +1524,21 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 ))}
               </select>
             </div>
+            {state.bancos.length < 2 && (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <span>Cadastre pelo menos duas contas bancárias para transferir entre contas.</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenModal('newBank')}
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shrink-0 cursor-pointer"
+                >
+                  Cadastrar conta
+                </button>
+              </div>
+            )}
             <div>
               <label htmlFor="pix-val" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                 Valor da Transferência (R$)
@@ -1460,7 +1547,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 id="pix-val"
                 type="text"
                 inputMode="decimal"
-                pattern="[0-9]+([.,][0-9]+)?"
+                pattern={BR_DECIMAL_PATTERN}
                 title="Informe o valor da transferência, ex.: 250,00"
                 required
                 value={pixVal}
@@ -1468,7 +1555,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   setPixVal(e.target.value);
                   if (pixError) setPixError(null);
                 }}
-                placeholder="0.00"
+                placeholder="0,00"
                 className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
               />
             </div>
@@ -1488,7 +1575,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                disabled={state.bancos.length < 2}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer"
               >
                 Confirmar Transferência
               </button>
@@ -1576,7 +1664,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="goal-saldo"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe o saldo atual com vírgula ou ponto, ex.: 1500,50"
                   value={goalSaldo}
                   onChange={(e) => setGoalSaldo(e.target.value)}
@@ -1591,7 +1679,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="goal-aporte"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe o aporte mensal, ex.: 350,00"
                   value={goalAporte}
                   onChange={(e) => setGoalAporte(e.target.value)}
@@ -1606,7 +1694,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="goal-meta"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe a meta final, ex.: 30000,00"
                   value={goalMeta}
                   onChange={(e) => setGoalMeta(e.target.value)}
@@ -1677,7 +1765,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="fire-saldo"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe o patrimônio atual, ex.: 45000,00"
                   required
                   value={fireSaldo}
@@ -1693,7 +1781,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="fire-aporte"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe o aporte mensal, ex.: 1200,00"
                   required
                   value={fireAporte}
@@ -1765,7 +1853,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 id="goal-trans-val"
                 type="text"
                 inputMode="decimal"
-                pattern="[0-9]+([.,][0-9]+)?"
+                pattern={BR_DECIMAL_PATTERN}
                 title="Informe o valor do aporte, ex.: 500,00"
                 required
                 value={transVal}
@@ -1779,18 +1867,34 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   ? 'Debitar de qual Conta Bancária?'
                   : 'Creditar em qual Conta Bancária?'}
               </label>
-              <select
-                id="goal-trans-bank"
-                value={transBankId}
-                onChange={(e) => setTransBankId(e.target.value)}
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
-              >
-                {state.bancos.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {privacyMode ? `${b.nome} (Saldo: R$ •••••)` : `${b.nome} (Saldo: ${fmtBRL(b.saldo)})`}
-                  </option>
-                ))}
-              </select>
+              {state.bancos.length === 0 ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+                >
+                  <span>Cadastre uma conta bancária para realizar essa movimentação.</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal('newBank')}
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shrink-0 cursor-pointer"
+                  >
+                    Cadastrar conta
+                  </button>
+                </div>
+              ) : (
+                <select
+                  id="goal-trans-bank"
+                  value={transBankId}
+                  onChange={(e) => setTransBankId(e.target.value)}
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                >
+                  {state.bancos.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {privacyMode ? `${b.nome} (Saldo: R$ •••••)` : `${b.nome} (Saldo: ${fmtBRL(b.saldo)})`}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -1802,7 +1906,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                disabled={state.bancos.length === 0}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer"
               >
                 {activeModal === 'aporteGoal' ? 'Confirmar Aporte' : 'Confirmar Resgate'}
               </button>
@@ -1894,7 +1999,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="card-limite"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe o limite do cartão, ex.: 8000,00"
                   value={cardLimite}
                   onChange={(e) => setCardLimite(e.target.value)}
@@ -1909,7 +2014,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="card-fatura"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe a fatura atual, ex.: 1250,40"
                   value={cardFatura}
                   onChange={(e) => setCardFatura(e.target.value)}
@@ -2055,7 +2160,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="exp-val"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe o valor do gasto, ex.: 38,50"
                   required
                   aria-invalid={expValorError ? true : undefined}
@@ -2065,7 +2170,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     setExpVal(e.target.value);
                     if (expValorError) setExpValorError(null);
                   }}
-                  placeholder="0.00"
+                  placeholder="0,00"
                   className="w-full min-h-[48px] sm:min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-white privacy-val tabular-nums"
                 />
               </div>
@@ -2188,19 +2293,35 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   <label htmlFor="exp-bank" className="sr-only">
                     Conta Bancária para débito
                   </label>
-                  <select
-                    id="exp-bank"
-                    aria-label="Conta Bancária para débito"
-                    value={expBankId}
-                    onChange={(e) => setExpBankId(e.target.value)}
-                    className="w-full min-h-[48px] sm:min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
-                  >
-                    {state.bancos.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {privacyMode ? `Debitar de: ${b.nome} (R$ •••••)` : `Debitar de: ${b.nome} (${fmtBRL(b.saldo)})`}
-                      </option>
-                    ))}
-                  </select>
+                  {state.bancos.length === 0 ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200"
+                    >
+                      <span>Nenhuma conta cadastrada; será marcado sem débito bancário.</span>
+                      <button
+                        type="button"
+                        onClick={() => onOpenModal('newBank')}
+                        className="min-h-[44px] px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shrink-0 cursor-pointer"
+                      >
+                        Cadastrar conta
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      id="exp-bank"
+                      aria-label="Conta Bancária para débito"
+                      value={expBankId}
+                      onChange={(e) => setExpBankId(e.target.value)}
+                      className="w-full min-h-[48px] sm:min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+                    >
+                      {state.bancos.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {privacyMode ? `Debitar de: ${b.nome} (R$ •••••)` : `Debitar de: ${b.nome} (${fmtBRL(b.saldo)})`}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               )}
             </div>
@@ -2352,7 +2473,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 id="limit-total"
                 type="text"
                 inputMode="decimal"
-                pattern="[0-9]+([.,][0-9]+)?"
+                pattern={BR_DECIMAL_PATTERN}
                 title="Informe o limite mensal, ex.: 400,00"
                 required
                 value={limitTotal}
@@ -2574,7 +2695,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                               id={`edit-tpl-val-${m.id}`}
                               type="text"
                               inputMode="decimal"
-                              pattern="[0-9]+([.,][0-9]+)?"
+                              pattern={BR_DECIMAL_PATTERN}
                               title="Informe o valor mensal, ex.: 120,00"
                               required
                               value={editTplVal}
@@ -2741,7 +2862,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   id="tpl-val"
                   type="text"
                   inputMode="decimal"
-                  pattern="[0-9]+([.,][0-9]+)?"
+                  pattern={BR_DECIMAL_PATTERN}
                   title="Informe o valor mensal, ex.: 120,00"
                   required
                   value={tplVal}
@@ -2835,18 +2956,34 @@ export const AppModals: React.FC<AppModalsProps> = ({
               <label htmlFor="sal-bank" className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
                 Depositar em qual Conta Bancária?
               </label>
-              <select
-                id="sal-bank"
-                value={salBankId}
-                onChange={(e) => setSalBankId(e.target.value)}
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
-              >
-                {state.bancos.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {privacyMode ? `${b.nome} (Saldo atual: R$ •••••)` : `${b.nome} (Saldo atual: ${fmtBRL(b.saldo)})`}
-                  </option>
-                ))}
-              </select>
+              {state.bancos.length === 0 ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+                >
+                  <span>Cadastre pelo menos uma conta bancária para receber seu salário.</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal('newBank')}
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shrink-0 cursor-pointer"
+                  >
+                    Cadastrar conta
+                  </button>
+                </div>
+              ) : (
+                <select
+                  id="sal-bank"
+                  value={salBankId}
+                  onChange={(e) => setSalBankId(e.target.value)}
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                >
+                  {state.bancos.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {privacyMode ? `${b.nome} (Saldo atual: R$ •••••)` : `${b.nome} (Saldo atual: ${fmtBRL(b.saldo)})`}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <label htmlFor="sal-auto-aporte" className="min-h-[44px] flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
               <input
@@ -2870,7 +3007,8 @@ export const AppModals: React.FC<AppModalsProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                disabled={state.bancos.length === 0}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer"
               >
                 Confirmar Recebimento
               </button>
@@ -3036,6 +3174,51 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   className="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
                 >
                   Exportar CSV
+                </button>
+              </div>
+
+              {onPrintReport && (
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <strong className="text-xs font-bold text-slate-900 dark:text-white block">
+                      Relatório Mensal para Impressão / PDF
+                    </strong>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      Resumo de saldo livre, despesas, limites e contas de {formatMonthYear(state.competenciaAtual)}.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      window.setTimeout(() => {
+                        onPrintReport();
+                      }, 180);
+                    }}
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Imprimir Relatório</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <strong className="text-xs font-bold text-slate-900 dark:text-white block">
+                    Importar Extrato ou Fatura Bancária (OFX / CSV)
+                  </strong>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Leia arquivos OFX ou CSV 100% offline com pré-visualização e detecção de duplicatas.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenModal('importStatement')}
+                  className="min-h-[48px] sm:min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Importar OFX / CSV</span>
                 </button>
               </div>
 
@@ -3232,13 +3415,13 @@ export const AppModals: React.FC<AppModalsProps> = ({
                       value={vaultPwd}
                       onChange={(e) => setVaultPwd(e.target.value)}
                       placeholder="Digite uma senha forte..."
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-11 py-2 text-sm text-slate-900 dark:text-white"
+                      className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-12 py-2 text-sm text-slate-900 dark:text-white"
                     />
                     <button
                       type="button"
                       onClick={() => setVaultShowPwd((v) => !v)}
                       aria-label={vaultShowPwd ? 'Ocultar senha' : 'Mostrar senha'}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+                      className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
                     >
                       {vaultShowPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -3279,7 +3462,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     value={vaultPwdConfirm}
                     onChange={(e) => setVaultPwdConfirm(e.target.value)}
                     placeholder="Repita a senha mestra"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -3291,7 +3474,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     id="vault-autolock-init"
                     value={vaultAutoLock}
                     onChange={(e) => setVaultAutoLock(Number(e.target.value))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
                   >
                     {AUTO_LOCK_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -3326,7 +3509,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                     id="vault-autolock-active"
                     value={vaultConfig.autoLockMin}
                     onChange={(e) => onUpdateVaultAutoLock(Number(e.target.value))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white"
                   >
                     {AUTO_LOCK_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -3689,6 +3872,73 @@ export const AppModals: React.FC<AppModalsProps> = ({
               )}
             </div>
           </div>
+        )}
+
+        {/* MODAL: ATALHOS DE TECLADO (?) */}
+        {activeModal === 'keyboardShortcuts' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Keyboard className="w-5 h-5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                <h3 id="fintrack-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                  Atalhos de Teclado
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fechar janela"
+                className="min-h-[48px] sm:min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Navegue e lance movimentações sem tirar as mãos do teclado. Atalhos de tecla única não disparam enquanto você digita em um campo de texto.
+            </p>
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+              {[
+                { keys: 'Ctrl + K / ⌘ + K', desc: 'Abrir busca e lançamento rápido' },
+                { keys: 'N', desc: 'Registrar nova despesa' },
+                { keys: 'P', desc: 'Ocultar ou revelar valores financeiros (Modo Privacidade)' },
+                { keys: '?', desc: 'Abrir ou fechar este guia de atalhos' },
+                { keys: 'Esc', desc: 'Fechar a janela ou painel aberto' },
+                { keys: 'Setas / Home / End', desc: 'Alternar entre seções quando o foco está nas abas' },
+              ].map((shortcut) => (
+                <li
+                  key={shortcut.keys}
+                  className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
+                >
+                  <span className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                    {shortcut.desc}
+                  </span>
+                  <kbd className="shrink-0 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                    {shortcut.keys}
+                  </kbd>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Fechar guia
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL: IMPORTADOR OFFLINE DE EXTRATO / FATURA (OFX & CSV) */}
+        {activeModal === 'importStatement' && onConfirmImportStatement && (
+          <StatementImportModal
+            state={state}
+            categories={MODAL_EXPENSE_CATEGORIES}
+            privacyMode={privacyMode}
+            onClose={onClose}
+            onConfirmImport={onConfirmImportStatement}
+          />
         )}
           </motion.div>
         </motion.div>

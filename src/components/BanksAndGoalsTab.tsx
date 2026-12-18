@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { AppState, fmtBRL } from '../utils/storage';
+import { AppState, fmtBRL, formatMonthYear } from '../utils/storage';
 import {
   addMoney,
   BankAccount,
+  BR_DECIMAL_PATTERN,
   Caixinha,
   annualToMonthlyRate,
   calculateBudget503020,
@@ -12,22 +13,29 @@ import {
   generateFireWealthCurve,
   LedgerEntry,
   LedgerEntryType,
+  MAX_SAFE_MONEY,
   parseDecimalBR,
   subMoney,
   sumMoney,
 } from '../utils/financeMath';
+import { DecimalInput } from './ui/DecimalInput';
+import { PageHeader } from './ui/PageHeader';
 import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Calendar,
+  Download,
   History,
   Landmark,
   Pencil,
   PiggyBank,
   Plus,
+  Search,
   TrendingUp,
   Trash2,
+  Upload,
 } from 'lucide-react';
 
 const LEDGER_TYPE_LABELS: Record<LedgerEntryType, string> = {
@@ -39,6 +47,28 @@ const LEDGER_TYPE_LABELS: Record<LedgerEntryType, string> = {
   salario: 'Salário',
   receita_extra: 'Receita Extra',
 };
+
+const SHORT_MONTHS_PT = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+];
+
+function formatShortMonthYear(comp: string): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(comp);
+  if (!match) return comp;
+  const monthIdx = Number(match[2]) - 1;
+  return `${SHORT_MONTHS_PT[monthIdx]}/${match[1].slice(2)}`;
+}
 
 function formatLedgerTimestamp(iso: string): string {
   const dt = new Date(iso);
@@ -68,6 +98,8 @@ interface BanksViewProps {
   onDeleteBank: (bankId: string) => void;
   onUpdateCdiRate: (newRate: number) => void;
   onUpdateBank?: (bank: BankAccount) => void;
+  onExportLedgerCSV?: (entries: LedgerEntry[]) => void;
+  onOpenImportStatement?: () => void;
 }
 
 export const BanksTab: React.FC<BanksViewProps> = ({
@@ -78,6 +110,8 @@ export const BanksTab: React.FC<BanksViewProps> = ({
   onDeleteBank,
   onUpdateCdiRate,
   onUpdateBank,
+  onExportLedgerCSV,
+  onOpenImportStatement,
 }) => {
   const [editingBankId, setEditingBankId] = useState<string | null>(null);
   const [editBankName, setEditBankName] = useState('');
@@ -88,6 +122,9 @@ export const BanksTab: React.FC<BanksViewProps> = ({
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'entrada' | 'saida' | 'transferencia'>(
     'all'
   );
+  const [ledgerSearch, setLedgerSearch] = useState('');
+  const [ledgerAccountFilter, setLedgerAccountFilter] = useState('all');
+  const [ledgerVisibleCount, setLedgerVisibleCount] = useState(25);
 
   const startEditBank = (b: BankAccount) => {
     setEditingBankId(b.id);
@@ -107,9 +144,9 @@ export const BanksTab: React.FC<BanksViewProps> = ({
       return;
     }
     const parsedPct = editBankRende ? parseDecimalBR(editBankPctCdi) : 0;
-    if (editBankRende && (!Number.isFinite(parsedPct) || parsedPct < 0)) {
+    if (editBankRende && (!Number.isFinite(parsedPct) || parsedPct < 0 || parsedPct > 1000)) {
       setEditBankError(
-        'Não foi possível salvar a conta. O percentual do CDI informado é inválido ou negativo. Digite um número igual ou maior que zero (ex: 100 para 100% do CDI).'
+        'Não foi possível salvar a conta. O percentual do CDI informado deve estar entre 0% e 1.000% (ex: 100 para 100% do CDI).'
       );
       return;
     }
@@ -149,64 +186,80 @@ export const BanksTab: React.FC<BanksViewProps> = ({
       : 0;
 
   const allLedgerEntries = state.movimentacoes || [];
+  const ledgerAccountOptions = Array.from(
+    new Set([
+      ...state.bancos.map((b) => b.nome).filter(Boolean),
+      ...allLedgerEntries.map((e) => e.contaNome).filter((n): n is string => Boolean(n)),
+    ])
+  ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  const normalizedLedgerQuery = ledgerSearch
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
   const filteredLedgerEntries = allLedgerEntries.filter((entry) => {
-    if (ledgerFilter === 'entrada') return entry.direcao === 'entrada';
-    if (ledgerFilter === 'saida') return entry.direcao === 'saida';
-    if (ledgerFilter === 'transferencia') return isLedgerTransfer(entry);
+    if (ledgerFilter === 'entrada' && entry.direcao !== 'entrada') return false;
+    if (ledgerFilter === 'saida' && entry.direcao !== 'saida') return false;
+    if (ledgerFilter === 'transferencia' && !isLedgerTransfer(entry)) return false;
+    if (ledgerAccountFilter !== 'all' && entry.contaNome !== ledgerAccountFilter) return false;
+    if (normalizedLedgerQuery) {
+      const haystack = `${entry.descricao} ${LEDGER_TYPE_LABELS[entry.tipo] || entry.tipo} ${entry.contaNome || ''} ${entry.competencia}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (!haystack.includes(normalizedLedgerQuery)) return false;
+    }
     return true;
   });
 
+  const visibleLedgerEntries = filteredLedgerEntries.slice(0, ledgerVisibleCount);
+
   return (
     <div className="space-y-6 xl:space-y-8">
-      <section aria-labelledby="banks-heading" className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1
-              id="banks-heading"
-              className="text-2xl xl:text-[28px] leading-tight font-bold tracking-tight text-slate-900 dark:text-white"
-            >
-              Contas e saldos
-            </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Acompanhe saldos, rendimentos e transferências entre contas.
-            </p>
-          </div>
-          <div className="flex flex-col sm:items-end gap-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={onOpenPixTransfer}
-                disabled={state.bancos.length < 2}
-                aria-describedby={state.bancos.length < 2 ? 'banks-transfer-hint' : undefined}
-                title={
-                  state.bancos.length < 2
-                    ? 'Cadastre pelo menos duas contas para transferir saldos entre elas.'
-                    : undefined
-                }
-                className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <ArrowLeftRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Transferir entre contas</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenNewBank}
-                className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Nova conta</span>
-              </button>
+      <section aria-label="Contas e saldos" className="space-y-5">
+        <PageHeader
+          title="Contas e saldos"
+          subtitle="Acompanhe saldos, rendimentos e transferências entre contas."
+          actions={
+            <div className="flex flex-col sm:items-end gap-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={onOpenPixTransfer}
+                  disabled={state.bancos.length < 2}
+                  aria-describedby={state.bancos.length < 2 ? 'banks-transfer-hint' : undefined}
+                  title={
+                    state.bancos.length < 2
+                      ? 'Cadastre pelo menos duas contas para transferir saldos entre elas.'
+                      : undefined
+                  }
+                  className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeftRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Transferir entre contas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenNewBank}
+                  className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Nova conta</span>
+                </button>
+              </div>
+              {state.bancos.length < 2 && (
+                <p
+                  id="banks-transfer-hint"
+                  className="text-xs text-slate-500 dark:text-slate-400"
+                >
+                  Cadastre pelo menos duas contas para transferir saldos entre elas.
+                </p>
+              )}
             </div>
-            {state.bancos.length < 2 && (
-              <p
-                id="banks-transfer-hint"
-                className="text-xs text-slate-500 dark:text-slate-400"
-              >
-                Cadastre pelo menos duas contas para transferir saldos entre elas.
-              </p>
-            )}
-          </div>
-        </div>
+          }
+        />
 
         {/* Resumo de Liquidez e Parâmetro de Rendimento */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -272,16 +325,15 @@ export const BanksTab: React.FC<BanksViewProps> = ({
               className="min-h-[48px] sm:min-h-[44px] inline-flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs shrink-0 self-start sm:self-auto"
             >
               <span className="text-slate-600 dark:text-slate-400 font-medium">CDI anual:</span>
-              <input
+              <DecimalInput
                 id="banks-cdi-anual-input"
-                type="text"
-                inputMode="decimal"
-                pattern="[0-9]+([.,][0-9]+)?"
-                title="Informe a taxa CDI anual, ex.: 14,65"
                 value={cdiAnual}
-                onChange={(e) => onUpdateCdiRate(parseDecimalBR(e.target.value) || 0)}
-                aria-label="Taxa CDI Anual (%)"
-                className="w-16 font-mono tabular-nums font-semibold text-right bg-transparent text-slate-900 dark:text-white rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                onValueChange={onUpdateCdiRate}
+                max={1000}
+                emptyAsZero
+                ariaLabel="Taxa CDI Anual (%)"
+                title="Informe a taxa CDI anual, ex.: 14,65"
+                className="w-16 font-semibold text-right bg-transparent text-slate-900 dark:text-white rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
               />
               <span className="text-slate-600 dark:text-slate-400">% a.a.</span>
             </label>
@@ -490,9 +542,8 @@ export const BanksTab: React.FC<BanksViewProps> = ({
                               id={`edit-bank-cdi-${b.id}`}
                               type="text"
                               inputMode="decimal"
-                              pattern="[0-9]+([.,][0-9]+)?"
+                              pattern={BR_DECIMAL_PATTERN}
                               title="Informe o percentual do CDI, ex.: 100"
-                              min="0"
                               disabled={!editBankRende}
                               value={editBankRende ? editBankPctCdi : '0'}
                               onChange={(e) => {
@@ -580,47 +631,116 @@ export const BanksTab: React.FC<BanksViewProps> = ({
             </p>
           </div>
 
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="group"
-            aria-label="Filtrar movimentações do extrato"
-          >
-            {(
-              [
-                { id: 'all', label: `Todas (${allLedgerEntries.length})` },
-                {
-                  id: 'entrada',
-                  label: `Entradas (${allLedgerEntries.filter((e) => e.direcao === 'entrada').length})`,
-                },
-                {
-                  id: 'saida',
-                  label: `Saídas (${allLedgerEntries.filter((e) => e.direcao === 'saida').length})`,
-                },
-                {
-                  id: 'transferencia',
-                  label: `Transferências (${allLedgerEntries.filter((e) => isLedgerTransfer(e)).length})`,
-                },
-              ] as const
-            ).map((pill) => {
-              const active = ledgerFilter === pill.id;
-              return (
-                <button
-                  key={pill.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setLedgerFilter(pill.id)}
-                  className={`min-h-[48px] sm:min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-col items-stretch sm:items-end gap-2.5">
+            {(onExportLedgerCSV || onOpenImportStatement) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {onOpenImportStatement && (
+                  <button
+                    type="button"
+                    onClick={onOpenImportStatement}
+                    className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Importar OFX / CSV</span>
+                  </button>
+                )}
+                {onExportLedgerCSV && (
+                  <button
+                    type="button"
+                    onClick={() => onExportLedgerCSV(filteredLedgerEntries)}
+                    disabled={filteredLedgerEntries.length === 0}
+                    className="min-h-[48px] sm:min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Exportar Extrato CSV</span>
+                  </button>
+                )}
+              </div>
+            )}
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Filtrar movimentações do extrato"
+            >
+              {(
+                [
+                  { id: 'all', label: `Todas (${allLedgerEntries.length})` },
+                  {
+                    id: 'entrada',
+                    label: `Entradas (${allLedgerEntries.filter((e) => e.direcao === 'entrada').length})`,
+                  },
+                  {
+                    id: 'saida',
+                    label: `Saídas (${allLedgerEntries.filter((e) => e.direcao === 'saida').length})`,
+                  },
+                  {
+                    id: 'transferencia',
+                    label: `Transferências (${allLedgerEntries.filter((e) => isLedgerTransfer(e)).length})`,
+                  },
+                ] as const
+              ).map((pill) => {
+                const active = ledgerFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setLedgerFilter(pill.id);
+                      setLedgerVisibleCount(25);
+                    }}
+                    className={`min-h-[48px] sm:min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
+
+        {allLedgerEntries.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <label className="relative flex-1 min-w-0">
+              <span className="sr-only">Buscar movimentações no extrato</span>
+              <Search
+                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={ledgerSearch}
+                onChange={(e) => {
+                  setLedgerSearch(e.target.value);
+                  setLedgerVisibleCount(25);
+                }}
+                placeholder="Buscar por descrição, conta ou mês..."
+                aria-label="Buscar movimentações no extrato"
+                className="w-full min-h-[48px] sm:min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400"
+              />
+            </label>
+            <select
+              value={ledgerAccountFilter}
+              onChange={(e) => {
+                setLedgerAccountFilter(e.target.value);
+                setLedgerVisibleCount(25);
+              }}
+              aria-label="Filtrar extrato por conta"
+              className="min-h-[48px] sm:min-h-[44px] sm:w-56 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-xs font-medium text-slate-900 dark:text-white"
+            >
+              <option value="all">Todas as contas</option>
+              {ledgerAccountOptions.map((accountName) => (
+                <option key={accountName} value={accountName}>
+                  {accountName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {allLedgerEntries.length === 0 ? (
           <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center flex flex-col items-center space-y-3">
@@ -662,18 +782,24 @@ export const BanksTab: React.FC<BanksViewProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => setLedgerFilter('all')}
+              onClick={() => {
+                setLedgerFilter('all');
+                setLedgerSearch('');
+                setLedgerAccountFilter('all');
+                setLedgerVisibleCount(25);
+              }}
               className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               Limpar filtro
             </button>
           </div>
         ) : (
-          <ul
-            aria-label="Movimentações registradas"
-            className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800"
-          >
-            {filteredLedgerEntries.slice(0, 50).map((entry) => {
+          <div className="space-y-4">
+            <ul
+              aria-label="Movimentações registradas"
+              className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800"
+            >
+              {visibleLedgerEntries.map((entry) => {
               const isIn = entry.direcao === 'entrada';
               const isOut = entry.direcao === 'saida';
               return (
@@ -738,7 +864,25 @@ export const BanksTab: React.FC<BanksViewProps> = ({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+            {filteredLedgerEntries.length > ledgerVisibleCount && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
+                <span
+                  aria-live="polite"
+                  className="text-slate-600 dark:text-slate-400 tabular-nums"
+                >
+                  Exibindo {visibleLedgerEntries.length} de {filteredLedgerEntries.length} movimentações
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLedgerVisibleCount((count) => count + 25)}
+                  className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Carregar mais movimentações
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </section>
     </div>
@@ -747,6 +891,7 @@ export const BanksTab: React.FC<BanksViewProps> = ({
 
 interface GoalsViewProps {
   state: AppState;
+  privacyMode?: boolean;
   onOpenNewGoal: () => void;
   onOpenFireModal: () => void;
   onOpenAporteModal: (caixinhaId: string) => void;
@@ -754,10 +899,13 @@ interface GoalsViewProps {
   onDeleteGoal: (caixinhaId: string) => void;
   onUpdateFireParams: (swrPct: number, realReturnPct: number) => void;
   onUpdateGoal?: (goal: Caixinha) => void;
+  onRecordPatrimonySnapshot?: () => void;
+  onDeletePatrimonySnapshot?: (competencia: string) => void;
 }
 
 export const GoalsTab: React.FC<GoalsViewProps> = ({
   state,
+  privacyMode = false,
   onOpenNewGoal,
   onOpenFireModal,
   onOpenAporteModal,
@@ -765,6 +913,8 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
   onDeleteGoal,
   onUpdateFireParams,
   onUpdateGoal,
+  onRecordPatrimonySnapshot,
+  onDeletePatrimonySnapshot,
 }) => {
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [editGoalName, setEditGoalName] = useState('');
@@ -773,6 +923,8 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
   const [editGoalPctCdi, setEditGoalPctCdi] = useState('100');
   const [editGoalInstituicao, setEditGoalInstituicao] = useState('');
   const [editGoalError, setEditGoalError] = useState<string | null>(null);
+  const [extraFireMonthly, setExtraFireMonthly] = useState<number>(0);
+  const [showAllPatrimonyHistory, setShowAllPatrimonyHistory] = useState<boolean>(false);
 
   const startEditGoal = (cx: Caixinha) => {
     setEditingGoalId(cx.id);
@@ -797,21 +949,21 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
       );
       return;
     }
-    if (!Number.isFinite(meta) || meta < 0) {
+    if (!Number.isFinite(meta) || meta < 0 || meta > MAX_SAFE_MONEY) {
       setEditGoalError(
-        'Não foi possível salvar a caixinha. O valor da meta financeira é inválido ou negativo. Informe um valor igual ou maior que R$ 0,00.'
+        'Não foi possível salvar a caixinha. O valor da meta financeira é inválido ou excede o limite permitido.'
       );
       return;
     }
-    if (!Number.isFinite(aporteMensal) || aporteMensal < 0) {
+    if (!Number.isFinite(aporteMensal) || aporteMensal < 0 || aporteMensal > MAX_SAFE_MONEY) {
       setEditGoalError(
-        'Não foi possível salvar a caixinha. O valor do aporte mensal é inválido ou negativo. Informe um aporte mensal igual ou maior que R$ 0,00.'
+        'Não foi possível salvar a caixinha. O valor do aporte mensal é inválido ou excede o limite permitido.'
       );
       return;
     }
-    if (!Number.isFinite(pctCDI) || pctCDI < 0) {
+    if (!Number.isFinite(pctCDI) || pctCDI < 0 || pctCDI > 1000) {
       setEditGoalError(
-        'Não foi possível salvar a caixinha. O percentual do CDI informado é inválido ou negativo. Digite um percentual válido (ex: 100 para 100% do CDI).'
+        'Não foi possível salvar a caixinha. O percentual do CDI deve ficar entre 0% e 1.000% (ex: 100 para 100% do CDI).'
       );
       return;
     }
@@ -868,6 +1020,43 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
     subMoney(pointYear20.totalCompound, pointYear20.totalInvested)
   );
 
+  const safeExtraFireMonthly =
+    Number.isFinite(extraFireMonthly) && extraFireMonthly > 0
+      ? Math.min(MAX_SAFE_MONEY, Math.max(0, extraFireMonthly))
+      : 0;
+  const hasFireSimulation = safeExtraFireMonthly > 0;
+  const simulatedAporteFire = hasFireSimulation
+    ? Math.min(MAX_SAFE_MONEY, addMoney(aporteFireTotal, safeExtraFireMonthly))
+    : aporteFireTotal;
+  const simFireMath = hasFireSimulation
+    ? calculateFireProjection(
+        saldoFireTotal,
+        simulatedAporteFire,
+        custoEssencial,
+        swrPct,
+        realReturnPct
+      )
+    : fireMath;
+  const simFireCurvePoints = hasFireSimulation
+    ? generateFireWealthCurve({
+        currentPatrimony: saldoFireTotal,
+        monthlyContribution: simulatedAporteFire,
+        annualRealRatePct: realReturnPct,
+        years: 20,
+      })
+    : [];
+  const simPointYear20 =
+    hasFireSimulation && simFireCurvePoints.length > 0
+      ? simFireCurvePoints[simFireCurvePoints.length - 1]
+      : pointYear20;
+  const yearsAnticipated =
+    hasFireSimulation && fireMath.yearsToFire !== null && simFireMath.yearsToFire !== null
+      ? Math.max(0, Math.round((fireMath.yearsToFire - simFireMath.yearsToFire) * 10) / 10)
+      : null;
+  const extraWealth20y = hasFireSimulation
+    ? Math.max(0, subMoney(simPointYear20.totalCompound, pointYear20.totalCompound))
+    : 0;
+
   // Geometria SVG Responsiva para a Curva FIRE
   const svgW = 720;
   const svgH = 250;
@@ -879,6 +1068,7 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
   const plotH = svgH - padTop - padBottom;
   const rawMaxY = Math.max(
     pointYear20.totalCompound,
+    simPointYear20.totalCompound,
     fireMath.targetPatrimony,
     saldoFireTotal,
     1000
@@ -897,6 +1087,17 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
         ).toFixed(1)}`
     )
     .join(' ');
+  const simLinePath =
+    hasFireSimulation && simFireCurvePoints.length > 0
+      ? simFireCurvePoints
+          .map(
+            (pt, i) =>
+              `${i === 0 ? 'M' : 'L'} ${toChartX(pt.year).toFixed(1)} ${toChartY(
+                pt.totalCompound
+              ).toFixed(1)}`
+          )
+          .join(' ')
+      : '';
   const compoundAreaPath = `${compoundLinePath} L ${toChartX(20).toFixed(1)} ${(
     padTop + plotH
   ).toFixed(1)} L ${toChartX(0).toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
@@ -913,7 +1114,13 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
   const targetLineY =
     fireMath.targetPatrimony > 0 ? toChartY(fireMath.targetPatrimony) : null;
 
-  const fireChartAriaLabel = `Gráfico de evolução patrimonial FIRE em 20 anos com juros reais de ${realReturnPct}% ao ano. Compara a curva com juros compostos versus apenas os aportes saídos do bolso e a linha da meta patrimonial FIRE.`;
+  const fireChartAriaLabel = `Gráfico de evolução patrimonial FIRE em 20 anos com juros reais de ${realReturnPct}% ao ano. Compara a curva com juros compostos versus apenas os aportes saídos do bolso e a linha da meta patrimonial FIRE${
+    hasFireSimulation
+      ? privacyMode
+        ? ', incluindo simulação com aporte extra mensal (valor oculto pelo modo privacidade)'
+        : `, incluindo simulação com aporte extra de ${fmtBRL(safeExtraFireMonthly)} por mês`
+      : ''
+  }.`;
 
   const cdiAnual = state.configuracoes.taxaCdiAnual ?? 10.75;
   const monthlyNetCdiRate = annualToMonthlyRate(cdiAnual) * 0.825;
@@ -923,47 +1130,40 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
     <div className="space-y-6">
       {/* SUPER-CAIXINHA FIRE (INDEPENDÊNCIA FINANCEIRA) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              <span>Acumulação Perpétua (Estratégia FIRE)</span>
-              <span aria-hidden="true">·</span>
-              <span>Custódia: {cxFire?.instituicao || 'Tesouro IPCA+ / Corretora'}</span>
+        <PageHeader
+          eyebrow={`Acumulação Perpétua (Estratégia FIRE) · Custódia: ${cxFire?.instituicao || 'Tesouro IPCA+ / Corretora'}`}
+          title={cxFire ? cxFire.nome : 'Independência Financeira & Aposentadoria (FIRE)'}
+          actions={
+            <div className="flex items-center gap-2 flex-wrap">
+              {cxFire && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAporteModal(cxFire.id)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Fazer Aporte</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenWithdrawModal(cxFire.id)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    Resgatar Saldo
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={onOpenFireModal}
+                className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Configurar Plano FIRE
+              </button>
             </div>
-            <h1 className="text-lg xl:text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
-              {cxFire ? cxFire.nome : 'Independência Financeira & Aposentadoria (FIRE)'}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {cxFire && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onOpenAporteModal(cxFire.id)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Fazer Aporte</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenWithdrawModal(cxFire.id)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                >
-                  Resgatar Saldo
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={onOpenFireModal}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              Configurar Plano FIRE
-            </button>
-          </div>
-        </div>
+          }
+        />
 
         {/* Parâmetros SWR e Juros Reais Ajustáveis */}
         <div className="flex flex-wrap items-center gap-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-lg p-3 text-xs">
@@ -1096,7 +1296,115 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                   <span>Meta FIRE</span>
                 </span>
               )}
+              {hasFireSimulation && (
+                <span className="inline-flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+                  <span
+                    className="w-3 h-0.5 border-t-2 border-dashed border-amber-600 dark:border-amber-400 inline-block"
+                    aria-hidden="true"
+                  />
+                  <span className="privacy-val">
+                    Simulado (+{fmtBRL(safeExtraFireMonthly)}/mês)
+                  </span>
+                </span>
+              )}
             </div>
+          </div>
+
+          {/* Simulador de Aporte Extra FIRE */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Atalhos de aporte extra mensal no plano FIRE">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mr-1">
+                  Simular aporte extra mensal:
+                </span>
+                {[0, 200, 500, 1000].map((preset) => {
+                  const isActive = safeExtraFireMonthly === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setExtraFireMonthly(preset)}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold font-mono tabular-nums transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-amber-700 text-white dark:bg-amber-700'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {preset === 0 ? 'Sem extra' : `+ ${fmtBRL(preset)}`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label
+                htmlFor="fire-extra-monthly-input"
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-1.5 text-xs shrink-0"
+              >
+                <span className="font-medium text-slate-600 dark:text-slate-300">
+                  Outro valor (+R$):
+                </span>
+                <DecimalInput
+                  id="fire-extra-monthly-input"
+                  value={safeExtraFireMonthly}
+                  onValueChange={setExtraFireMonthly}
+                  max={MAX_SAFE_MONEY}
+                  emptyAsZero
+                  privacy
+                  placeholder="0,00"
+                  ariaLabel="Aporte extra mensal simulado em reais"
+                  className="w-24 text-right font-semibold bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                />
+              </label>
+            </div>
+
+            {hasFireSimulation && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs">
+                <div className="space-y-1 text-amber-950 dark:text-amber-100">
+                  <p className="font-semibold">
+                    Com aporte simulado de{' '}
+                    <span className="font-mono tabular-nums privacy-val">
+                      {fmtBRL(simulatedAporteFire)}/mês
+                    </span>
+                    :
+                  </p>
+                  <p className="text-amber-900 dark:text-amber-200 leading-relaxed">
+                    {simFireMath.yearsToFire !== null
+                      ? yearsAnticipated !== null && yearsAnticipated > 0
+                        ? `Você antecipa a independência em ${yearsAnticipated} ano(s) (${simFireMath.yearsToFire} anos no total)`
+                        : fireMath.yearsToFire === null
+                          ? `Passa a atingir a meta FIRE em ${simFireMath.yearsToFire} ano(s)`
+                          : `Tempo estimado até a meta: ${simFireMath.yearsToFire} ano(s)`
+                      : 'Informe custos essenciais ou aporte maior para calcular o prazo'}
+                    {' · '}
+                    <span className="font-mono tabular-nums font-bold privacy-val">
+                      +{fmtBRL(extraWealth20y)}
+                    </span>{' '}
+                    em 20 anos.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (cxFire && onUpdateGoal) {
+                      onUpdateGoal({
+                        ...cxFire,
+                        aporteMensal: Math.min(
+                          MAX_SAFE_MONEY,
+                          addMoney(cxFire.aporteMensal || 0, safeExtraFireMonthly)
+                        ),
+                      });
+                      setExtraFireMonthly(0);
+                    } else {
+                      onOpenFireModal();
+                    }
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  Aplicar Aporte no Plano
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="w-full overflow-hidden rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2 sm:p-3">
@@ -1161,6 +1469,17 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                 strokeWidth="2"
                 strokeDasharray="6 4"
               />
+              {simLinePath && (
+                <path
+                  d={simLinePath}
+                  fill="none"
+                  stroke="#d97706"
+                  strokeWidth="2.5"
+                  strokeDasharray="8 4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
               <path
                 d={compoundLinePath}
                 fill="none"
@@ -1236,9 +1555,9 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Caixinhas de Reserva de Emergência & Metas
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Compare o tempo linear (sem juros) com o tempo real acelerado pelos juros compostos do CDI.
             </p>
@@ -1259,11 +1578,11 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
               <PiggyBank className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1 max-w-md">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
                 {state.caixinhas.length === 0
                   ? 'Nenhuma caixinha ou reserva cadastrada'
                   : 'Nenhuma caixinha de emergência ou curto prazo criada'}
-              </h4>
+              </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 Separe sua Reserva de Emergência (idealmente 6 meses de gastos essenciais) e objetivos específicos para acompanhar o ganho real de tempo gerado pelo CDI.
               </p>
@@ -1428,9 +1747,8 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                             id={`edit-goal-meta-${cx.id}`}
                             type="text"
                             inputMode="decimal"
-                            pattern="[0-9]+([.,][0-9]+)?"
+                            pattern={BR_DECIMAL_PATTERN}
                             title="Informe a meta, ex.: 30000,00"
-                            min="0"
                             value={editGoalMeta}
                             onChange={(e) => {
                               setEditGoalMeta(e.target.value);
@@ -1451,9 +1769,8 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                             id={`edit-goal-aporte-${cx.id}`}
                             type="text"
                             inputMode="decimal"
-                            pattern="[0-9]+([.,][0-9]+)?"
+                            pattern={BR_DECIMAL_PATTERN}
                             title="Informe o aporte mensal, ex.: 350,00"
-                            min="0"
                             value={editGoalAporte}
                             onChange={(e) => {
                               setEditGoalAporte(e.target.value);
@@ -1474,9 +1791,8 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
                             id={`edit-goal-cdi-${cx.id}`}
                             type="text"
                             inputMode="decimal"
-                            pattern="[0-9]+([.,][0-9]+)?"
+                            pattern={BR_DECIMAL_PATTERN}
                             title="Informe o percentual do CDI, ex.: 100"
-                            min="0"
                             value={editGoalPctCdi}
                             onChange={(e) => {
                               setEditGoalPctCdi(e.target.value);
@@ -1542,6 +1858,425 @@ export const GoalsTab: React.FC<GoalsViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Evolução Histórica do Patrimônio Líquido */}
+      {(() => {
+        const patrimonyHistory = [...(state.historicoPatrimonio || [])].sort((a, b) =>
+          a.competencia.localeCompare(b.competencia)
+        );
+        const latestSnapshot =
+          patrimonyHistory.length > 0 ? patrimonyHistory[patrimonyHistory.length - 1] : null;
+        const prevSnapshot =
+          patrimonyHistory.length >= 2 ? patrimonyHistory[patrimonyHistory.length - 2] : null;
+        const patrimonyDelta =
+          latestSnapshot && prevSnapshot
+            ? subMoney(latestSnapshot.patrimonioLiquido, prevSnapshot.patrimonioLiquido)
+            : null;
+        const patrimonyDeltaPct =
+          patrimonyDelta !== null && prevSnapshot && Math.abs(prevSnapshot.patrimonioLiquido) > 0.009
+            ? (patrimonyDelta / Math.abs(prevSnapshot.patrimonioLiquido)) * 100
+            : null;
+        const historyDescending = [...patrimonyHistory].reverse();
+        const visibleHistoryRows = showAllPatrimonyHistory
+          ? historyDescending
+          : historyDescending.slice(0, 12);
+
+        const chartW = 720;
+        const chartH = 220;
+        const padL = 20;
+        const padR = 20;
+        const padT = 20;
+        const padB = 34;
+        const plotW = chartW - padL - padR;
+        const plotH = chartH - padT - padB;
+
+        const allChartValues = patrimonyHistory.flatMap((s) => [
+          s.patrimonioLiquido,
+          s.totalCaixinhas,
+        ]);
+        const rawMin = allChartValues.length > 0 ? Math.min(...allChartValues, 0) : 0;
+        const rawMax = allChartValues.length > 0 ? Math.max(...allChartValues, 0) : 100;
+        const span = Math.max(100, rawMax - rawMin);
+        const minY = rawMin < 0 ? rawMin - span * 0.1 : 0;
+        const maxY = rawMax > 0 ? rawMax + span * 0.1 : Math.max(100, minY + 100);
+        const rangeY = Math.max(1, maxY - minY);
+
+        const xAt = (idx: number) =>
+          patrimonyHistory.length <= 1
+            ? padL + plotW / 2
+            : padL + (idx / (patrimonyHistory.length - 1)) * plotW;
+        const yAt = (val: number) => padT + (1 - (val - minY) / rangeY) * plotH;
+
+        const patrimonyLinePath =
+          patrimonyHistory.length >= 2
+            ? patrimonyHistory
+                .map((s, idx) => `${idx === 0 ? 'M' : 'L'} ${xAt(idx).toFixed(1)} ${yAt(s.patrimonioLiquido).toFixed(1)}`)
+                .join(' ')
+            : '';
+        const baseAreaY = yAt(Math.max(minY, 0));
+        const patrimonyAreaPath =
+          patrimonyHistory.length >= 2
+            ? `${patrimonyLinePath} L ${xAt(patrimonyHistory.length - 1).toFixed(1)} ${baseAreaY.toFixed(1)} L ${xAt(0).toFixed(1)} ${baseAreaY.toFixed(1)} Z`
+            : '';
+        const caixinhasLinePath =
+          patrimonyHistory.length >= 2
+            ? patrimonyHistory
+                .map((s, idx) => `${idx === 0 ? 'M' : 'L'} ${xAt(idx).toFixed(1)} ${yAt(s.totalCaixinhas).toFixed(1)}`)
+                .join(' ')
+            : '';
+
+        const labelIndices = (() => {
+          const total = patrimonyHistory.length;
+          if (total <= 8) return patrimonyHistory.map((_, idx) => idx);
+          const picks = new Set<number>([0, total - 1]);
+          const steps = 5;
+          for (let step = 1; step < steps; step++) {
+            picks.add(Math.round((step * (total - 1)) / steps));
+          }
+          return Array.from(picks).sort((a, b) => a - b);
+        })();
+
+        const chartAriaLabel =
+          latestSnapshot && patrimonyHistory.length >= 2
+            ? privacyMode
+              ? `Evolução histórica do patrimônio líquido em ${patrimonyHistory.length} meses. Valores ocultos pelo modo privacidade.`
+              : `Evolução histórica do patrimônio líquido de ${formatShortMonthYear(patrimonyHistory[0].competencia)} (${fmtBRL(patrimonyHistory[0].patrimonioLiquido)}) até ${formatShortMonthYear(latestSnapshot.competencia)} (${fmtBRL(latestSnapshot.patrimonioLiquido)}).`
+            : 'Evolução histórica do patrimônio líquido';
+
+        return (
+          <section
+            aria-labelledby="patrimony-history-heading"
+            data-testid="patrimony-history-card"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="patrimony-history-heading"
+                  className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"
+                >
+                  <History className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                  <span>Evolução Histórica do Patrimônio Líquido</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Bancos + Caixinhas − Contas Pendentes − Dívidas. O mês ativo é capturado automaticamente.
+                </p>
+              </div>
+              {onRecordPatrimonySnapshot && (
+                <button
+                  type="button"
+                  onClick={onRecordPatrimonySnapshot}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                  <Calendar className="w-4 h-4" aria-hidden="true" />
+                  <span>Registrar fechamento do mês</span>
+                </button>
+              )}
+            </div>
+
+            {latestSnapshot ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                    Patrimônio Líquido Atual ({formatShortMonthYear(latestSnapshot.competencia)})
+                  </span>
+                  <span
+                    className={`font-mono tabular-nums text-base font-bold privacy-val mt-0.5 block ${
+                      latestSnapshot.patrimonioLiquido >= 0
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-700 dark:text-rose-400'
+                    }`}
+                  >
+                    {fmtBRL(latestSnapshot.patrimonioLiquido)}
+                  </span>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                    Variação vs. Mês Anterior
+                  </span>
+                  {patrimonyDelta !== null ? (
+                    <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                      <span
+                        className={`font-mono tabular-nums text-base font-bold privacy-val ${
+                          patrimonyDelta >= 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-rose-700 dark:text-rose-400'
+                        }`}
+                      >
+                        {patrimonyDelta >= 0 ? '+' : ''}
+                        {fmtBRL(patrimonyDelta)}
+                      </span>
+                      {patrimonyDeltaPct !== null && (
+                        <span
+                          className={`text-xs font-mono tabular-nums font-semibold privacy-val ${
+                            patrimonyDelta >= 0
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-rose-700 dark:text-rose-400'
+                          }`}
+                        >
+                          ({patrimonyDelta >= 0 ? '+' : ''}
+                          {patrimonyDeltaPct.toFixed(1).replace('.', ',')}%)
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 block">
+                      Aguardando 2º mês registrado
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                    Meses Registrados
+                  </span>
+                  <span className="font-mono tabular-nums text-base font-bold text-slate-900 dark:text-white mt-0.5 block">
+                    {patrimonyHistory.length}{' '}
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {patrimonyHistory.length === 1 ? 'mês' : 'meses'}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-5 text-center space-y-2">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Nenhum fechamento patrimonial registrado ainda.
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                  Conforme você cadastra contas, caixinhas ou despesas, o fechamento do mês ativo é salvo automaticamente — ou clique em &ldquo;Registrar fechamento do mês&rdquo; para gravar o retrato de agora.
+                </p>
+              </div>
+            )}
+
+            {patrimonyHistory.length >= 2 && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-0.5 rounded-full bg-emerald-600 dark:bg-emerald-400 inline-block" aria-hidden="true" />
+                      Patrimônio Líquido
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-0.5 border-t-2 border-dashed border-sky-600 dark:border-sky-400 inline-block" aria-hidden="true" />
+                      Total em Caixinhas
+                    </span>
+                  </div>
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {formatShortMonthYear(patrimonyHistory[0].competencia)} —{' '}
+                    {formatShortMonthYear(patrimonyHistory[patrimonyHistory.length - 1].competencia)}
+                  </span>
+                </div>
+
+                <svg
+                  role="img"
+                  aria-label={chartAriaLabel}
+                  viewBox={`0 0 ${chartW} ${chartH}`}
+                  className="w-full h-auto overflow-visible privacy-val"
+                >
+                  <defs>
+                    <linearGradient id="patrimonyAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#059669" stopOpacity="0.22" />
+                      <stop offset="100%" stopColor="#059669" stopOpacity="0.02" />
+                    </linearGradient>
+                  </defs>
+
+                  {[0, 0.5, 1].map((ratio) => {
+                    const y = padT + ratio * plotH;
+                    return (
+                      <line
+                        key={ratio}
+                        x1={padL}
+                        x2={chartW - padR}
+                        y1={y}
+                        y2={y}
+                        className="stroke-slate-200 dark:stroke-slate-800"
+                        strokeDasharray="4 4"
+                        strokeWidth="1"
+                      />
+                    );
+                  })}
+
+                  {minY < 0 && maxY > 0 && (
+                    <line
+                      x1={padL}
+                      x2={chartW - padR}
+                      y1={yAt(0)}
+                      y2={yAt(0)}
+                      className="stroke-slate-400 dark:stroke-slate-600"
+                      strokeWidth="1.25"
+                    />
+                  )}
+
+                  <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
+                  <path
+                    d={caixinhasLinePath}
+                    fill="none"
+                    className="stroke-sky-600 dark:stroke-sky-400"
+                    strokeWidth="2"
+                    strokeDasharray="5 4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={patrimonyLinePath}
+                    fill="none"
+                    className="stroke-emerald-600 dark:stroke-emerald-400"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+
+                  {patrimonyHistory.map((snap, idx) => {
+                    const showDot =
+                      patrimonyHistory.length <= 24 || labelIndices.includes(idx);
+                    if (!showDot) return null;
+                    return (
+                      <circle
+                        key={snap.competencia}
+                        cx={xAt(idx)}
+                        cy={yAt(snap.patrimonioLiquido)}
+                        r="4"
+                        className="fill-emerald-600 dark:fill-emerald-400 stroke-white dark:stroke-slate-900"
+                        strokeWidth="1.5"
+                      />
+                    );
+                  })}
+
+                  {labelIndices.map((idx) => {
+                    const snap = patrimonyHistory[idx];
+                    if (!snap) return null;
+                    const anchor =
+                      idx === 0
+                        ? 'start'
+                        : idx === patrimonyHistory.length - 1
+                          ? 'end'
+                          : 'middle';
+                    return (
+                      <text
+                        key={`lbl-${snap.competencia}`}
+                        x={xAt(idx)}
+                        y={chartH - 10}
+                        textAnchor={anchor}
+                        className="fill-slate-500 dark:fill-slate-400 text-[11px] font-medium tabular-nums"
+                      >
+                        {formatShortMonthYear(snap.competencia)}
+                      </text>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
+
+            {patrimonyHistory.length === 1 && (
+              <p className="text-xs text-slate-600 dark:text-slate-400 rounded-lg bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 px-3.5 py-2.5">
+                Você já tem 1 mês registrado. Assim que houver fechamentos em pelo menos 2 competências, o gráfico comparativo aparecerá aqui automaticamente.
+              </p>
+            )}
+
+            {visibleHistoryRows.length > 0 && (
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Fechamentos mensais registrados
+                </h3>
+                <ul
+                  aria-label="Fechamentos mensais registrados"
+                  className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+                >
+                  {visibleHistoryRows.map((snap) => {
+                    const isActiveComp = snap.competencia === state.competenciaAtual;
+                    return (
+                      <li
+                        key={snap.competencia}
+                        className="px-4 py-3 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">
+                              {formatMonthYear(snap.competencia)}
+                            </span>
+                            {isActiveComp && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                Atual
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>
+                              Bancos:{' '}
+                              <strong className="font-mono tabular-nums text-slate-700 dark:text-slate-300 privacy-val">
+                                {fmtBRL(snap.totalBancos)}
+                              </strong>
+                            </span>
+                            <span>
+                              Caixinhas:{' '}
+                              <strong className="font-mono tabular-nums text-slate-700 dark:text-slate-300 privacy-val">
+                                {fmtBRL(snap.totalCaixinhas)}
+                              </strong>
+                            </span>
+                            {snap.contasPendentes > 0 && (
+                              <span>
+                                Pendentes:{' '}
+                                <strong className="font-mono tabular-nums text-amber-700 dark:text-amber-400 privacy-val">
+                                  {fmtBRL(snap.contasPendentes)}
+                                </strong>
+                              </span>
+                            )}
+                            {snap.totalDividas > 0 && (
+                              <span>
+                                Dívidas:{' '}
+                                <strong className="font-mono tabular-nums text-rose-700 dark:text-rose-400 privacy-val">
+                                  {fmtBRL(snap.totalDividas)}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                          <span
+                            className={`font-mono tabular-nums text-sm font-bold privacy-val ${
+                              snap.patrimonioLiquido >= 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-rose-700 dark:text-rose-400'
+                            }`}
+                          >
+                            {fmtBRL(snap.patrimonioLiquido)}
+                          </span>
+                          {!isActiveComp && onDeletePatrimonySnapshot && (
+                            <button
+                              type="button"
+                              onClick={() => onDeletePatrimonySnapshot(snap.competencia)}
+                              aria-label={`Remover fechamento de ${formatMonthYear(snap.competencia)}`}
+                              title="Remover fechamento"
+                              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 hover:border-rose-300 dark:hover:border-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {historyDescending.length > 12 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPatrimonyHistory((prev) => !prev)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    {showAllPatrimonyHistory
+                      ? 'Mostrar apenas últimos 12 meses'
+                      : `Ver todos os ${historyDescending.length} meses`}
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 };
