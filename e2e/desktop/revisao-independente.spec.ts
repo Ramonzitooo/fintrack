@@ -304,6 +304,54 @@ test('REV-11: importar pouco num extrato pela metade não acusa movimentações 
   expect((await readStoredState(page)).movimentacoes).toHaveLength(500);
 });
 
+test('REV-12: o erro da edição inline aponta para o campo inválido e o descreve', async ({ page }) => {
+  const fixture = createDemoSampleState();
+  fixture.dividas = [
+    { id: 'divida_rev', nome: 'Cartão Antigo', saldoDevedor: 1200, taxaJurosMensal: 4.5, parcelaMinima: 150 },
+  ];
+  await seedDesktop(page, fixture);
+  await page
+    .getByRole('tablist', { name: 'Navegação principal' })
+    .getByRole('tab', { name: 'Despesas', exact: true })
+    .click();
+  const panel = page.locator('#tabpanel-despesas');
+
+  await panel.getByRole('button', { name: 'Editar despesa Energia Elétrica', exact: true }).click();
+  const descricao = panel.locator('input[id^="edit-exp-desc-"]');
+  const valor = panel.locator('input[id^="edit-exp-val-"]');
+  const dia = panel.locator('input[id^="edit-exp-dia-"]');
+  const salvar = panel.getByRole('button', { name: 'Salvar Despesa', exact: true });
+
+  await descricao.fill('');
+  await salvar.click();
+  const erroDescricao = panel.getByRole('alert').filter({ hasText: 'A descrição está em branco' });
+  await expect(erroDescricao).toBeVisible();
+  await expect(descricao).toHaveAttribute('aria-invalid', 'true');
+  await expect(valor).not.toHaveAttribute('aria-invalid', 'true');
+  for (const campo of [descricao, valor, dia]) {
+    await expect(campo).toHaveAttribute('aria-describedby', (await erroDescricao.getAttribute('id')) ?? '');
+  }
+
+  await descricao.fill('Energia Elétrica');
+  await dia.fill('40');
+  await salvar.click();
+  const erroDia = panel.getByRole('alert').filter({ hasText: /dia de vencimento precisa/ });
+  await expect(erroDia).toBeVisible();
+  await expect(dia).toHaveAttribute('aria-invalid', 'true');
+  await expect(descricao).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(valor).not.toHaveAttribute('aria-invalid', 'true');
+
+  await panel.getByRole('button', { name: 'Editar dívida Cartão Antigo', exact: true }).scrollIntoViewIfNeeded();
+  await panel.getByRole('button', { name: 'Editar dívida Cartão Antigo', exact: true }).click();
+  const saldoDevedor = panel.locator('input[id^="edit-debt-balance-"]');
+  await saldoDevedor.fill('');
+  await panel.getByRole('button', { name: 'Salvar Dívida', exact: true }).click();
+  const erroDivida = panel.getByRole('alert').filter({ hasText: 'O saldo devedor deve ser positivo' });
+  await expect(erroDivida).toBeVisible();
+  await expect(saldoDevedor).toHaveAttribute('aria-invalid', 'true');
+  await expect(saldoDevedor).toHaveAttribute('aria-describedby', (await erroDivida.getAttribute('id')) ?? '');
+});
+
 test('REV-09: desfazer depois de trocar de mês restaura também o ponto do patrimônio daquele mês', async ({
   page,
 }) => {

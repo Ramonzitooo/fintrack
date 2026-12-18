@@ -212,6 +212,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const [editDebtMinNum, setEditDebtMinNum] = useState<number>(0);
   const [editDebtMin, setEditDebtMin] = useState('');
   const [editDebtError, setEditDebtError] = useState<string | null>(null);
+  const [editDebtErrorCampo, setEditDebtErrorCampo] = useState<'name' | 'balance' | 'rate' | 'min' | null>(
+    null
+  );
 
   // Estado de edição inline de despesa e filtros adicionais
   const [paymentFilter, setPaymentFilter] = useState<ExpensePaymentFilter>('all');
@@ -238,6 +241,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const [editExpCat, setEditExpCat] = useState<ExpenseItem['categoria']>('Outros');
   const [editExpNatureza, setEditExpNatureza] = useState<'essencial' | 'estilo_vida'>('essencial');
   const [editExpError, setEditExpError] = useState<string | null>(null);
+  // Campo que causou o erro da edição: é ele que recebe aria-invalid
+  const [editExpErrorCampo, setEditExpErrorCampo] = useState<'desc' | 'valor' | 'dia' | null>(null);
 
   // Estado de Receitas Extras do Mês
   const [extraDesc, setExtraDesc] = useState('');
@@ -279,12 +284,14 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const handleSaveExpense = (d: ExpenseItem) => {
     const trimmed = editExpDesc.trim();
     if (!trimmed) {
+      setEditExpErrorCampo('desc');
       setEditExpError(
         'Não foi possível salvar a despesa. A descrição está em branco. Informe um nome identificador (ex: Conta de Luz) e tente novamente.'
       );
       return;
     }
     if (!Number.isFinite(editExpVal) || editExpVal < 0 || editExpVal > MAX_SAFE_MONEY) {
+      setEditExpErrorCampo('valor');
       setEditExpError(
         'Não foi possível salvar a despesa. Informe um valor válido igual ou maior que zero e dentro do limite permitido.'
       );
@@ -292,6 +299,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
     }
     const parsedDia = parseInt(editExpDia, 10);
     if (!Number.isFinite(parsedDia) || parsedDia < 1 || parsedDia > 31) {
+      setEditExpErrorCampo('dia');
       setEditExpError(
         'Não foi possível salvar a despesa. O dia de vencimento precisa estar entre 1 e 31.'
       );
@@ -331,18 +339,21 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
     const parcelaMinima = editDebtMin.trim() ? parseDecimalBR(editDebtMin) : 0;
 
     if (!nome) {
+      setEditDebtErrorCampo('name');
       setEditDebtError(
         'Não foi possível salvar a dívida. O nome da dívida está em branco. Informe um identificador (ex: Empréstimo Pessoal) e tente novamente.'
       );
       return;
     }
     if (!Number.isFinite(saldoDevedor) || saldoDevedor <= 0 || saldoDevedor > MAX_SAFE_MONEY) {
+      setEditDebtErrorCampo('balance');
       setEditDebtError(
         'Não foi possível salvar a dívida. O saldo devedor deve ser positivo e dentro do limite permitido.'
       );
       return;
     }
     if (!Number.isFinite(taxaJurosMensal) || taxaJurosMensal < 0 || taxaJurosMensal > 1000) {
+      setEditDebtErrorCampo('rate');
       setEditDebtError(
         'Não foi possível salvar a dívida. A taxa de juros mensal deve ficar entre 0% e 1.000% ao mês.'
       );
@@ -352,6 +363,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
       editDebtMin.trim() &&
       (!Number.isFinite(parcelaMinima) || parcelaMinima < 0 || parcelaMinima > MAX_SAFE_MONEY)
     ) {
+      setEditDebtErrorCampo('min');
       setEditDebtError(
         'Não foi possível salvar a dívida. A parcela mínima deve ser igual ou maior que zero e dentro do limite permitido.'
       );
@@ -1350,6 +1362,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             id={`edit-exp-desc-${d.id}`}
                             type="text"
                             value={editExpDesc}
+                            aria-invalid={editExpErrorCampo === 'desc'}
+                            aria-describedby={editExpError ? `edit-exp-erro-${d.id}` : undefined}
                             onChange={(e) => {
                               setEditExpDesc(e.target.value);
                               if (editExpError) setEditExpError(null);
@@ -1369,6 +1383,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             id={`edit-exp-val-${d.id}`}
                             value={editExpVal}
                             onValueChange={setEditExpVal}
+                            ariaInvalid={editExpErrorCampo === 'valor'}
+                            ariaDescribedBy={editExpError ? `edit-exp-erro-${d.id}` : undefined}
                             onTextChange={() => {
                               if (editExpError) setEditExpError(null);
                             }}
@@ -1392,6 +1408,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             pattern="[0-9]{1,2}"
                             title="Dia do mês do vencimento, entre 1 e 31"
                             value={editExpDia}
+                            aria-invalid={editExpErrorCampo === 'dia'}
+                            aria-describedby={editExpError ? `edit-exp-erro-${d.id}` : undefined}
                             onChange={(e) => {
                               setEditExpDia(e.target.value);
                               if (editExpError) setEditExpError(null);
@@ -1443,7 +1461,11 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                       </div>
 
                       {editExpError && (
-                        <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                        <p
+                          id={`edit-exp-erro-${d.id}`}
+                          role="alert"
+                          className="text-xs font-medium text-rose-600 dark:text-rose-400"
+                        >
                           {editExpError}
                         </p>
                       )}
@@ -2106,6 +2128,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-name-${debt.id}`}
                               type="text"
                               value={editDebtName}
+                              aria-invalid={editDebtErrorCampo === 'name'}
+                              aria-describedby={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onChange={(e) => {
                                 setEditDebtName(e.target.value);
                                 if (editDebtError) setEditDebtError(null);
@@ -2125,6 +2149,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-balance-${debt.id}`}
                               value={editDebtBalanceNum}
                               onValueChange={setEditDebtBalanceNum}
+                              ariaInvalid={editDebtErrorCampo === 'balance'}
+                              ariaDescribedBy={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onTextChange={(raw) => {
                                 setEditDebtBalance(raw);
                                 if (editDebtError) setEditDebtError(null);
@@ -2147,6 +2173,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-rate-${debt.id}`}
                               value={editDebtRateNum}
                               onValueChange={setEditDebtRateNum}
+                              ariaInvalid={editDebtErrorCampo === 'rate'}
+                              ariaDescribedBy={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onTextChange={(raw) => {
                                 setEditDebtRate(raw);
                                 if (editDebtError) setEditDebtError(null);
@@ -2168,6 +2196,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-min-${debt.id}`}
                               value={editDebtMinNum}
                               onValueChange={setEditDebtMinNum}
+                              ariaInvalid={editDebtErrorCampo === 'min'}
+                              ariaDescribedBy={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onTextChange={(raw) => {
                                 setEditDebtMin(raw);
                                 if (editDebtError) setEditDebtError(null);
@@ -2182,6 +2212,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
 
                         {editDebtError && (
                           <div
+                            id={`edit-debt-erro-${debt.id}`}
                             role="alert"
                             className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2"
                           >

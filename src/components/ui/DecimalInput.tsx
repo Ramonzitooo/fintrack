@@ -22,6 +22,7 @@ export interface DecimalInputProps {
   placeholder?: string;
   ariaLabel?: string;
   ariaDescribedBy?: string;
+  ariaInvalid?: boolean;
   title?: string;
   disabled?: boolean;
   required?: boolean;
@@ -65,6 +66,7 @@ export const DecimalInput: React.FC<DecimalInputProps> = ({
   placeholder,
   ariaLabel,
   ariaDescribedBy,
+  ariaInvalid,
   title,
   disabled = false,
   required = false,
@@ -161,6 +163,7 @@ export const DecimalInput: React.FC<DecimalInputProps> = ({
       placeholder={placeholder}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
+      aria-invalid={ariaInvalid}
       title={title}
       disabled={disabled}
       required={required}
