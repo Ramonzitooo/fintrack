@@ -327,12 +327,17 @@ test('REV-12: o erro da edição inline aponta para o campo inválido e o descre
   const erroDescricao = panel.getByRole('alert').filter({ hasText: 'A descrição está em branco' });
   await expect(erroDescricao).toBeVisible();
   await expect(descricao).toHaveAttribute('aria-invalid', 'true');
+  // A indicação não pode ser só para o leitor de tela: quem vê também precisa achar o campo
+  await expect(descricao).toHaveClass(/rose/);
   await expect(valor).not.toHaveAttribute('aria-invalid', 'true');
   for (const campo of [descricao, valor, dia]) {
     await expect(campo).toHaveAttribute('aria-describedby', (await erroDescricao.getAttribute('id')) ?? '');
   }
 
+  // Ao corrigir o campo, a marca de inválido sai junto com a mensagem
   await descricao.fill('Energia Elétrica');
+  await expect(descricao).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(descricao).not.toHaveClass(/rose/);
   await dia.fill('40');
   await salvar.click();
   const erroDia = panel.getByRole('alert').filter({ hasText: /dia de vencimento precisa/ });
@@ -350,6 +355,12 @@ test('REV-12: o erro da edição inline aponta para o campo inválido e o descre
   await expect(erroDivida).toBeVisible();
   await expect(saldoDevedor).toHaveAttribute('aria-invalid', 'true');
   await expect(saldoDevedor).toHaveAttribute('aria-describedby', (await erroDivida.getAttribute('id')) ?? '');
+
+  // Reabrir a edição depois de um erro não pode herdar a marca de inválido
+  // (o formulário da despesa continua aberto, por isso o último "Cancelar Edição")
+  await panel.getByRole('button', { name: 'Cancelar Edição', exact: true }).last().click();
+  await panel.getByRole('button', { name: 'Editar dívida Cartão Antigo', exact: true }).click();
+  await expect(panel.locator('input[id^="edit-debt-balance-"]')).not.toHaveAttribute('aria-invalid', 'true');
 });
 
 test('REV-09: desfazer depois de trocar de mês restaura também o ponto do patrimônio daquele mês', async ({

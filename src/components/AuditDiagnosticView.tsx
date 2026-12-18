@@ -208,14 +208,18 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
-                    storageStats.level === 'critico'
+                    storageStats.unavailable
+                      ? SEVERITY_BADGE.warning.badgeClass
+                      : storageStats.level === 'critico'
                       ? SEVERITY_BADGE.critical.badgeClass
                       : storageStats.level === 'atencao'
                       ? SEVERITY_BADGE.warning.badgeClass
                       : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
                   }`}
                 >
-                  {storageStats.level === 'critico'
+                  {storageStats.unavailable
+                    ? 'Não medido'
+                    : storageStats.level === 'critico'
                     ? 'Crítico'
                     : storageStats.level === 'atencao'
                     ? 'Atenção'
@@ -225,7 +229,8 @@ export const AuditDiagnosticView: React.FC<AuditDiagnosticViewProps> = ({
 
               {storageStats.unavailable ? (
                 <p role="status" className="text-xs font-semibold text-rose-800 dark:text-rose-200">
-                  Não foi possível medir o uso do armazenamento deste navegador.
+                  Não foi possível medir o uso do armazenamento deste navegador. O armazenamento pode
+                  estar bloqueado para este site. Verifique a permissão de cookies e recarregue a página.
                 </p>
               ) : (
                 <>

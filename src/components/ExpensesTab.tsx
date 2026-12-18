@@ -155,6 +155,12 @@ interface ExpensesTabProps {
   }) => void;
 }
 
+// Borda do campo que causou o erro de edição: a indicação precisa ser visível, não só lida
+const classeBordaDeErro = (invalido: boolean) =>
+  invalido
+    ? 'border-rose-600 dark:border-rose-400 ring-1 ring-rose-600 dark:ring-rose-400'
+    : 'border-slate-200 dark:border-slate-700';
+
 export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   state,
   privacyMode = false,
@@ -1362,13 +1368,15 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             id={`edit-exp-desc-${d.id}`}
                             type="text"
                             value={editExpDesc}
-                            aria-invalid={editExpErrorCampo === 'desc'}
+                            aria-invalid={Boolean(editExpError) && editExpErrorCampo === 'desc'}
                             aria-describedby={editExpError ? `edit-exp-erro-${d.id}` : undefined}
                             onChange={(e) => {
                               setEditExpDesc(e.target.value);
                               if (editExpError) setEditExpError(null);
                             }}
-                            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                            className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border ${classeBordaDeErro(
+                              Boolean(editExpError) && editExpErrorCampo === 'desc'
+                            )} rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white`}
                           />
                         </div>
 
@@ -1383,14 +1391,16 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             id={`edit-exp-val-${d.id}`}
                             value={editExpVal}
                             onValueChange={setEditExpVal}
-                            ariaInvalid={editExpErrorCampo === 'valor'}
+                            ariaInvalid={Boolean(editExpError) && editExpErrorCampo === 'valor'}
                             ariaDescribedBy={editExpError ? `edit-exp-erro-${d.id}` : undefined}
                             onTextChange={() => {
                               if (editExpError) setEditExpError(null);
                             }}
                             privacy
                             title="Informe o valor da despesa, ex.: 150,00"
-                            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                            className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border ${classeBordaDeErro(
+                              Boolean(editExpError) && editExpErrorCampo === 'valor'
+                            )} rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white`}
                           />
                         </div>
 
@@ -1408,13 +1418,15 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                             pattern="[0-9]{1,2}"
                             title="Dia do mês do vencimento, entre 1 e 31"
                             value={editExpDia}
-                            aria-invalid={editExpErrorCampo === 'dia'}
+                            aria-invalid={Boolean(editExpError) && editExpErrorCampo === 'dia'}
                             aria-describedby={editExpError ? `edit-exp-erro-${d.id}` : undefined}
                             onChange={(e) => {
                               setEditExpDia(e.target.value);
                               if (editExpError) setEditExpError(null);
                             }}
-                            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
+                            className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border ${classeBordaDeErro(
+                              Boolean(editExpError) && editExpErrorCampo === 'dia'
+                            )} rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white`}
                           />
                         </div>
 
@@ -1464,7 +1476,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                         <p
                           id={`edit-exp-erro-${d.id}`}
                           role="alert"
-                          className="text-xs font-medium text-rose-600 dark:text-rose-400"
+                          className="text-xs font-medium text-rose-700 dark:text-rose-400"
                         >
                           {editExpError}
                         </p>
@@ -2128,13 +2140,15 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-name-${debt.id}`}
                               type="text"
                               value={editDebtName}
-                              aria-invalid={editDebtErrorCampo === 'name'}
+                              aria-invalid={Boolean(editDebtError) && editDebtErrorCampo === 'name'}
                               aria-describedby={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onChange={(e) => {
                                 setEditDebtName(e.target.value);
                                 if (editDebtError) setEditDebtError(null);
                               }}
-                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                              className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border ${classeBordaDeErro(
+                                Boolean(editDebtError) && editDebtErrorCampo === 'name'
+                              )} rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white`}
                             />
                           </div>
 
@@ -2149,7 +2163,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-balance-${debt.id}`}
                               value={editDebtBalanceNum}
                               onValueChange={setEditDebtBalanceNum}
-                              ariaInvalid={editDebtErrorCampo === 'balance'}
+                              ariaInvalid={Boolean(editDebtError) && editDebtErrorCampo === 'balance'}
                               ariaDescribedBy={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onTextChange={(raw) => {
                                 setEditDebtBalance(raw);
@@ -2158,7 +2172,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               emptyAsZero
                               privacy
                               title="Informe o saldo devedor, ex.: 2500,00"
-                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                              className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border ${classeBordaDeErro(
+                                Boolean(editDebtError) && editDebtErrorCampo === 'balance'
+                              )} rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white`}
                             />
                           </div>
 
@@ -2173,7 +2189,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-rate-${debt.id}`}
                               value={editDebtRateNum}
                               onValueChange={setEditDebtRateNum}
-                              ariaInvalid={editDebtErrorCampo === 'rate'}
+                              ariaInvalid={Boolean(editDebtError) && editDebtErrorCampo === 'rate'}
                               ariaDescribedBy={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onTextChange={(raw) => {
                                 setEditDebtRate(raw);
@@ -2181,7 +2197,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               }}
                               max={1000}
                               title="Informe a taxa mensal, ex.: 4,5"
-                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                              className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border ${classeBordaDeErro(
+                                Boolean(editDebtError) && editDebtErrorCampo === 'rate'
+                              )} rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white`}
                             />
                           </div>
 
@@ -2196,7 +2214,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               id={`edit-debt-min-${debt.id}`}
                               value={editDebtMinNum}
                               onValueChange={setEditDebtMinNum}
-                              ariaInvalid={editDebtErrorCampo === 'min'}
+                              ariaInvalid={Boolean(editDebtError) && editDebtErrorCampo === 'min'}
                               ariaDescribedBy={editDebtError ? `edit-debt-erro-${debt.id}` : undefined}
                               onTextChange={(raw) => {
                                 setEditDebtMin(raw);
@@ -2205,7 +2223,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                               emptyAsZero
                               privacy
                               title="Informe a parcela mínima, ex.: 150,00"
-                              className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                              className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border ${classeBordaDeErro(
+                                Boolean(editDebtError) && editDebtErrorCampo === 'min'
+                              )} rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white`}
                             />
                           </div>
                         </div>
